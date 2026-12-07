@@ -122,6 +122,7 @@ export function canAccessSection(
   section: NavSection,
   customSections?: NavSection[] | null,
 ): boolean {
+  if (section === "wiki-guide") return true;
   if (role === "admin") return true;
   if (Array.isArray(customSections) && customSections.length > 0) {
     return customSections.includes(section);

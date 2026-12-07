@@ -111,6 +111,7 @@ export const TRANSLATIONS: Record<
       analytics: "Phân tích & ROI",
       "security-cloud": "Bảo mật & Tích hợp",
       "admin-cms": "Quản lý User & Admin",
+      "wiki-guide": "Hướng dẫn Wiki",
     },
     actions: {
       newCampaign: "Tạo chiến dịch AI",
@@ -217,6 +218,7 @@ export const TRANSLATIONS: Record<
       analytics: "Analytics & ROI",
       "security-cloud": "Security & Integrations",
       "admin-cms": "Users & Admin RBAC",
+      "wiki-guide": "Wiki User Guide",
     },
     actions: {
       newCampaign: "New AI Campaign",

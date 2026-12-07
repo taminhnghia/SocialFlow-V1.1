@@ -3,6 +3,7 @@ import {
   ArrowRight,
   Award,
   BarChart3,
+  BookOpen,
   Building2,
   Calculator,
   CalendarDays,
@@ -110,6 +111,19 @@ export function CommandPaletteModal({
     };
 
     const tools: CommandItem[] = [
+      {
+        id: "tool-wiki-guide",
+        group: lang === "vi" ? "Tài liệu & Hỗ trợ" : "Docs & Help",
+        title:
+          lang === "vi"
+            ? "Hướng Dẫn Sử Dụng Chi Tiết Toàn Bộ Phân Hệ (Wiki 11 Chương)"
+            : "Complete User Guide & Feature Wiki (11 Chapters)",
+        subtitle: "Tra cứu hướng dẫn từng bước, mẹo thực chiến, sao chép SOP & xử lý sự cố",
+        keywords:
+          "wiki huong dan su dung tai lieu sop tro giup faq phan he tinh nang bat dau nhanh",
+        icon: BookOpen,
+        action: () => go("wiki-guide"),
+      },
       {
         id: "tool-social-connections",
         group: lang === "vi" ? "Công cụ nhanh" : "Quick Tools",

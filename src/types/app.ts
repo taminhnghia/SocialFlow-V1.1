@@ -9,7 +9,8 @@ export type NavSection =
   | "network-crm"
   | "analytics"
   | "security-cloud"
-  | "admin-cms";
+  | "admin-cms"
+  | "wiki-guide";
 
 export type SocialPlatform = "facebook" | "tiktok" | "instagram" | "youtube" | "threads" | "group";
 

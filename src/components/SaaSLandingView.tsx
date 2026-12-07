@@ -38,6 +38,7 @@ interface SaaSLandingViewProps {
   onOpenLogin: () => void;
   onStartFreeTrial: (planName?: string) => void;
   onBackToApp?: () => void;
+  onOpenWiki?: () => void;
 }
 
 interface PricingTier {
@@ -585,6 +586,7 @@ export function SaaSLandingView({
   onOpenLogin,
   onStartFreeTrial,
   onBackToApp,
+  onOpenWiki,
 }: SaaSLandingViewProps) {
   const [billingCycle, setBillingCycle] = useState<"monthly" | "annual">("annual");
   const [activePillarId, setActivePillarId] = useState<string>(PILLARS[0].id);
@@ -1931,6 +1933,15 @@ export function SaaSLandingView({
             <a href="#pricing" className="hover:text-slate-900">
               {lang === "vi" ? "Bảng giá" : "Pricing"}
             </a>
+            {onOpenWiki && (
+              <button
+                type="button"
+                onClick={onOpenWiki}
+                className="font-medium text-slate-700 hover:text-blue-600 transition-colors"
+              >
+                {lang === "vi" ? "Hướng dẫn Wiki" : "Wiki Guide"}
+              </button>
+            )}
             <a href="?privacy=1" className="hover:text-slate-900">
               {lang === "vi" ? "Bảo mật" : "Privacy"}
             </a>

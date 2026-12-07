@@ -36,6 +36,7 @@ interface LoginGateViewProps {
   onAuthenticated: (account: AuthenticatedAccount) => void;
   onEnterDemoWorkspace: () => void;
   onBackToLanding?: () => void;
+  onOpenWiki?: () => void;
 }
 
 type GateTab = "login" | "register" | "claim";
@@ -51,6 +52,7 @@ export function LoginGateView({
   onAuthenticated,
   onEnterDemoWorkspace,
   onBackToLanding,
+  onOpenWiki,
 }: LoginGateViewProps) {
   const [tab, setTab] = useState<GateTab>("login");
   const [needsAdminClaim, setNeedsAdminClaim] = useState(false);
@@ -709,6 +711,27 @@ export function LoginGateView({
             </div>
           </div>
         </div>
+
+        <footer className="px-5 sm:px-8 py-4 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
+          <span>© {new Date().getFullYear()} SocialFlow</span>
+          <div className="flex flex-wrap items-center gap-4">
+            {onOpenWiki && (
+              <button
+                type="button"
+                onClick={onOpenWiki}
+                className="font-semibold text-blue-700 hover:text-blue-800 hover:underline transition-colors"
+              >
+                {lang === "vi" ? "Hướng dẫn sử dụng (Wiki)" : "Wiki User Guide"}
+              </button>
+            )}
+            <a href="?privacy=1" className="hover:text-slate-900">
+              {lang === "vi" ? "Bảo mật" : "Privacy"}
+            </a>
+            <a href="?terms=1" className="hover:text-slate-900">
+              {lang === "vi" ? "Điều khoản" : "Terms"}
+            </a>
+          </div>
+        </footer>
       </main>
     </div>
   );

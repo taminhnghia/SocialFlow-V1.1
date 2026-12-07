@@ -18,6 +18,7 @@ import {
 import {
   BarChart3,
   Bell,
+  BookOpen,
   CalendarClock,
   CheckCircle2,
   Cloud,
@@ -124,6 +125,11 @@ const LegalDocsView = lazy(() =>
     default: m.LegalDocsView,
   })),
 );
+const WikiGuideView = lazy(() =>
+  import("./components/WikiGuideView").then((m) => ({
+    default: m.WikiGuideView,
+  })),
+);
 
 // Hover-triggered chunk prefetch map so switching tabs feels 0ms instant
 const PREFETCH_LOADERS: Record<NavSection, () => Promise<unknown>> = {
@@ -136,6 +142,7 @@ const PREFETCH_LOADERS: Record<NavSection, () => Promise<unknown>> = {
   analytics: () => import("./components/AnalyticsView"),
   "security-cloud": () => import("./components/SecurityCloudView"),
   "admin-cms": () => import("./components/AdminCmsView"),
+  "wiki-guide": () => import("./components/WikiGuideView"),
 };
 const prefetchedSections = new Set<NavSection>();
 function prefetchSection(section: NavSection): void {
@@ -483,6 +490,10 @@ export default function App() {
     if (params.get("terms") === "1") return "terms";
     return null;
   });
+  const [publicWikiOpen, setPublicWikiOpen] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    return new URLSearchParams(window.location.search).get("wiki") === "1";
+  });
 
   // Auth & Cloud Sync State
   const [user, setUser] = useState<User | null>(null);
@@ -570,6 +581,7 @@ export default function App() {
     [userSubscription, user?.email, activeAccount?.email],
   );
   const hasSectionAccess = (sec: NavSection) => {
+    if (sec === "wiki-guide") return true;
     if (!canAccessSection(currentRole, sec, currentCustomSections)) return false;
     if (user && !subscriptionEval.isSuperAdmin && subscriptionEval.allowed) {
       return subscriptionEval.allowedSections.includes(sec);
@@ -2135,6 +2147,75 @@ export default function App() {
     );
   }
 
+  // Public Wiki User Guide (?wiki=1 or opened from Landing / Login footer)
+  if (publicWikiOpen) {
+    return (
+      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+        <header className="sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <img
+                src={STUDIO_ASSETS.logo}
+                alt="SocialFlow"
+                referrerPolicy="no-referrer"
+                className="w-7 h-7 rounded-lg object-cover shrink-0"
+              />
+              <span className="text-sm font-bold tracking-tight truncate">
+                SocialFlow · {lang === "vi" ? "Hướng dẫn Wiki" : "Wiki Guide"}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setLang((prev) => (prev === "vi" ? "en" : "vi"))}
+                className="px-2.5 py-1.5 text-xs font-semibold border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap"
+              >
+                {lang === "vi" ? "VI" : "EN"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPublicWikiOpen(false);
+                  if (typeof window !== "undefined") {
+                    const url = new URL(window.location.href);
+                    if (url.searchParams.has("wiki")) {
+                      url.searchParams.delete("wiki");
+                      window.history.replaceState({}, "", url.pathname + url.search);
+                    }
+                  }
+                }}
+                className="px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg whitespace-nowrap"
+              >
+                {lang === "vi" ? "← Quay lại" : "← Back"}
+              </button>
+            </div>
+          </div>
+        </header>
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+          <Suspense fallback={lazyFallback}>
+            <WikiGuideView
+              lang={lang}
+              currentRole={currentRole}
+              canAccessTarget={(sec) =>
+                Boolean(user || activeAccount || demoUnlocked) && hasSectionAccess(sec)
+              }
+              onDeepJump={(sec, subTab) => {
+                setPublicWikiOpen(false);
+                if (user || activeAccount || demoUnlocked) {
+                  setLandingOverlayOpen(false);
+                  handleDeepJump(sec, subTab);
+                } else {
+                  setLandingOverlayOpen(false);
+                  setUnauthView("login");
+                }
+              }}
+            />
+          </Suspense>
+        </div>
+      </div>
+    );
+  }
+
   // Full-screen SaaS Commercial Landing Page & Login Gate
   // (Public QR customer portals above remain directly accessible without login)
   const isAuthenticatedGatePassed = Boolean(user || activeAccount || demoUnlocked);
@@ -2162,6 +2243,14 @@ export default function App() {
           onBackToApp={
             isAuthenticatedGatePassed ? () => setLandingOverlayOpen(false) : undefined
           }
+          onOpenWiki={() => {
+            if (isAuthenticatedGatePassed) {
+              setLandingOverlayOpen(false);
+              handleDeepJump("wiki-guide");
+            } else {
+              setPublicWikiOpen(true);
+            }
+          }}
         />
       </Suspense>
     );
@@ -2195,6 +2284,7 @@ export default function App() {
           );
         }}
         onBackToLanding={() => setUnauthView("landing")}
+        onOpenWiki={() => setPublicWikiOpen(true)}
       />
     );
   }
@@ -2386,6 +2476,21 @@ export default function App() {
               </span>
             </button>
           </div>
+          <button
+            type="button"
+            onClick={() => handleDeepJump("wiki-guide")}
+            onMouseEnter={() => prefetchSection("wiki-guide")}
+            className={`w-full flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg border text-[11px] font-semibold transition-colors whitespace-nowrap ${
+              activeNav === "wiki-guide"
+                ? "border-blue-300 bg-blue-50 text-blue-800"
+                : "border-slate-200 bg-white hover:bg-slate-50 text-slate-700"
+            }`}
+          >
+            <BookOpen className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+            <span className="truncate">
+              {lang === "vi" ? "Hướng dẫn sử dụng (Wiki)" : "Wiki User Guide"}
+            </span>
+          </button>
           <PWAInstallButton lang={lang} />
           <button
             type="button"
@@ -2651,6 +2756,17 @@ export default function App() {
               >
                 <Truck className="w-4 h-4" />
                 <span>{lang === "vi" ? "Tra cứu đơn hàng khách (?track=1)" : "Track Order Portal"}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  handleDeepJump("wiki-guide");
+                }}
+                className="col-span-2 min-h-[44px] px-3 text-xs font-semibold text-slate-800 bg-slate-100 border border-slate-200 rounded-xl inline-flex items-center justify-center gap-1.5"
+              >
+                <BookOpen className="w-4 h-4 text-blue-600 shrink-0" />
+                <span>{lang === "vi" ? "Hướng dẫn sử dụng (Wiki 11 chương)" : "Wiki User Guide (11 Chapters)"}</span>
               </button>
               {canOpenRoasterMode(currentRole) && (
                 <button
@@ -3171,6 +3287,15 @@ export default function App() {
               />
             )}
 
+            {activeNav === "wiki-guide" && (
+              <WikiGuideView
+                lang={lang}
+                currentRole={currentRole}
+                canAccessTarget={hasSectionAccess}
+                onDeepJump={handleDeepJump}
+              />
+            )}
+
             {activeNav === "admin-cms" && hasSectionAccess("admin-cms") && (
               <AdminCmsView
                 lang={lang}
@@ -3235,6 +3360,50 @@ export default function App() {
               />
             )}
           </Suspense>
+
+          {/* Clean Workspace Footer with Wiki Guide & Legal Links */}
+          <footer className="mt-10 pt-5 pb-2 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span className="font-semibold text-slate-700 dark:text-slate-200">SocialFlow</span>
+              <span>·</span>
+              <span>© {new Date().getFullYear()} SocialFlow SaaS</span>
+              <span className="hidden sm:inline">·</span>
+              <span className="hidden sm:inline font-mono text-[11px]">Ctrl + K</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <button
+                type="button"
+                onClick={() => handleDeepJump("wiki-guide")}
+                onMouseEnter={() => prefetchSection("wiki-guide")}
+                className={`inline-flex items-center gap-1.5 font-semibold transition-colors whitespace-nowrap ${
+                  activeNav === "wiki-guide"
+                    ? "text-blue-700 dark:text-blue-400 underline"
+                    : "text-blue-600 dark:text-blue-400 hover:text-blue-800 hover:underline"
+                }`}
+              >
+                <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {lang === "vi"
+                    ? "Hướng dẫn sử dụng (Wiki 11 chương)"
+                    : "Wiki User Guide (11 Chapters)"}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setLegalDocMode("privacy")}
+                className="hover:text-slate-900 dark:hover:text-slate-200 whitespace-nowrap"
+              >
+                {lang === "vi" ? "Bảo mật" : "Privacy"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setLegalDocMode("terms")}
+                className="hover:text-slate-900 dark:hover:text-slate-200 whitespace-nowrap"
+              >
+                {lang === "vi" ? "Điều khoản" : "Terms"}
+              </button>
+            </div>
+          </footer>
         </main>
       </div>
 
