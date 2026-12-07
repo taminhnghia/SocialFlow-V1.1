@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect, useRef, useState } from "react";
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import {
   onAuthStateChanged,
   signOut,
@@ -193,6 +193,29 @@ import {
   type AuthenticatedAccount,
 } from "./utils/rbacAuth";
 import { subscribeWorkspaceSync } from "./utils/workspaceSync";
+import {
+  ensureProductionDataSafeOnBoot,
+  hydrateWorkspaceVaultFromCloud,
+  scheduleCloudVaultSync,
+} from "./utils/productionDataGuard";
+import {
+  ensureGoogleUserSubscription,
+  evaluateSubscriptionAccess,
+  isSuperAdminEmail,
+  type SaaSSubscriptionRecord,
+} from "./utils/saasSubscriptionEngine";
+import {
+  formatRelativeTimeVi,
+  markAllSaaSNotificationsRead,
+  markSaaSNotificationRead,
+  maybeNotifyExpiringSoon,
+  subscribeSaaSNotifications,
+  type SaaSNotificationItem,
+} from "./utils/saasNotifications";
+import {
+  SubscriptionAccessGate,
+  SubscriptionStatusBanner,
+} from "./components/SubscriptionAccessGate";
 import type {
   AntiBanConfig,
   AutomationScenario,
@@ -211,6 +234,7 @@ import type {
 } from "./types/app";
 
 const STORAGE_KEY = "socialflow_workspace_v1";
+ensureProductionDataSafeOnBoot();
 
 let docIdCounter = 0;
 
@@ -294,6 +318,12 @@ export default function App() {
   const [cmdOpen, setCmdOpen] = useState(false);
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [roasterModeOpen, setRoasterModeOpen] = useState(false);
+  const [userSubscription, setUserSubscription] = useState<SaaSSubscriptionRecord | null>(null);
+  const [subscriptionLoaded, setSubscriptionLoaded] = useState(false);
+  const [showUpgradeModal, setShowUpgradeModal] = useState(false);
+  const [demoPreviewWhilePending, setDemoPreviewWhilePending] = useState(false);
+  const [saasNotifications, setSaasNotifications] = useState<SaaSNotificationItem[]>([]);
+  const prevTopNotifIdRef = useRef<string | null>(null);
   const [activeAccount, setActiveAccount] = useState<AuthenticatedAccount | null>(() => {
     if (typeof window === "undefined") return null;
     try {
@@ -521,13 +551,31 @@ export default function App() {
 
   const t = TRANSLATIONS[lang];
   const isRealSignedInAccount = Boolean(user || activeAccount);
-  const workspaceNamespace = user
-    ? `google_${user.uid}`
-    : activeAccount
-      ? `member_${activeAccount.id}`
-      : "demo";
+  const workspaceNamespace = demoPreviewWhilePending
+    ? "demo"
+    : user
+      ? `google_${user.uid}`
+      : activeAccount
+        ? `member_${activeAccount.id}`
+        : "demo";
   const ownerId = user?.uid || activeAccount?.id || "local-demo";
   const currentRole: UserRole = activeAccount?.role ?? "admin";
+  const currentCustomSections = activeAccount?.customSections;
+  const subscriptionEval = useMemo(
+    () =>
+      evaluateSubscriptionAccess(
+        userSubscription,
+        user?.email || activeAccount?.email || null,
+      ),
+    [userSubscription, user?.email, activeAccount?.email],
+  );
+  const hasSectionAccess = (sec: NavSection) => {
+    if (!canAccessSection(currentRole, sec, currentCustomSections)) return false;
+    if (user && !subscriptionEval.isSuperAdmin && subscriptionEval.allowed) {
+      return subscriptionEval.allowedSections.includes(sec);
+    }
+    return true;
+  };
 
   // Switch workspace cleanly whenever active account changes (Google Account vs Member vs Demo)
   useEffect(() => {
@@ -605,6 +653,9 @@ export default function App() {
             twoFactorVerified,
           }),
         );
+        if (user && !offlineMode && workspaceNamespace !== "demo") {
+          scheduleCloudVaultSync(user.uid, workspaceNamespace);
+        }
       } catch {
         // Storage quota ignored cleanly
       }
@@ -612,6 +663,8 @@ export default function App() {
     return () => window.clearTimeout(handle);
   }, [
     workspaceNamespace,
+    user,
+    offlineMode,
     lang,
     fanpages,
     posts,
@@ -631,9 +684,40 @@ export default function App() {
   useEffect(() => {
     return subscribeWorkspaceSync((msg) => {
       setWorkspaceVersion((v) => v + 1);
+      if (user && !offlineMode && workspaceNamespace !== "demo") {
+        scheduleCloudVaultSync(user.uid, workspaceNamespace);
+      }
       if (msg.summary) showToast(msg.summary);
     });
-  }, []);
+  }, [user, offlineMode, workspaceNamespace]);
+
+  // Hydrate persistent Cloud Vault once per Google sign-in (survives Vercel redeploys & device switches)
+  const hydratedVaultUidRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!authReady || !user || offlineMode || workspaceNamespace === "demo") return;
+    if (hydratedVaultUidRef.current === user.uid) return;
+    hydratedVaultUidRef.current = user.uid;
+
+    void hydrateWorkspaceVaultFromCloud(user.uid, workspaceNamespace).then(({ hydratedKeys }) => {
+      if (hydratedKeys > 0) {
+        const stored = readWorkspaceStore(workspaceNamespace);
+        if (stored) {
+          if (Array.isArray(stored.fanpages)) setFanpages(stored.fanpages as FanpageAccount[]);
+          if (Array.isArray(stored.posts)) setPosts(stored.posts as ScheduledPost[]);
+          if (Array.isArray(stored.contacts)) setContacts(stored.contacts as ContactLead[]);
+          if (Array.isArray(stored.backups)) setBackups(stored.backups as CloudBackupSnapshot[]);
+          if (stored.persona) setPersona(stored.persona as PersonaProfile);
+          if (stored.antiBan) setAntiBan(stored.antiBan as AntiBanConfig);
+          if (Array.isArray(stored.auditLogs)) setAuditLogs(stored.auditLogs as CmsAuditLog[]);
+          if (Array.isArray(stored.scenarios)) setScenarios(stored.scenarios as AutomationScenario[]);
+        }
+        void fetchManagedMembers().then((members) => {
+          if (members.length > 0) setTeam(members);
+        });
+        setWorkspaceVersion((v) => v + 1);
+      }
+    });
+  }, [authReady, user, offlineMode, workspaceNamespace]);
 
   // Automatic Daily Safety Snapshot (runs once after initial render, max 7 daily checkpoints, zero secrets)
   const snapshotTakenRef = useRef(false);
@@ -750,7 +834,7 @@ export default function App() {
           c: "network-crm",
           r: "analytics",
         };
-        if (goMap[k] && canAccessSection(currentRole, goMap[k])) {
+        if (goMap[k] && canAccessSection(currentRole, goMap[k], currentCustomSections)) {
           e.preventDefault();
           setActiveNav(goMap[k]);
         }
@@ -766,7 +850,7 @@ export default function App() {
         return;
       }
 
-      if (k === "n" && canAccessSection(currentRole, "network-crm")) {
+      if (k === "n" && canAccessSection(currentRole, "network-crm", currentCustomSections)) {
         e.preventDefault();
         setCrmInitialTab("orders");
         setActiveNav("network-crm");
@@ -788,7 +872,7 @@ export default function App() {
       window.removeEventListener("keydown", onKeyDown);
       if (goTimer) window.clearTimeout(goTimer);
     };
-  }, [currentRole, lang]);
+  }, [currentRole, currentCustomSections, lang]);
 
   const handleToggleAiEngine = () => {
     const next: AiEngineMode = aiEngine === "local" ? "gemini" : "local";
@@ -804,10 +888,13 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (currentRole !== "roaster" && !canAccessSection(currentRole, activeNav)) {
+    if (
+      currentRole !== "roaster" &&
+      !canAccessSection(currentRole, activeNav, currentCustomSections)
+    ) {
       setActiveNav("overview");
     }
-  }, [currentRole, activeNav]);
+  }, [currentRole, currentCustomSections, activeNav]);
 
   // Firebase Auth listener (resolves Google ID role from RBAC directory)
   useEffect(() => {
@@ -825,6 +912,22 @@ export default function App() {
         } catch {
           // keep fallback state
         }
+        try {
+          const sub = await ensureGoogleUserSubscription(
+            firebaseUser.uid,
+            firebaseUser.email,
+            firebaseUser.displayName,
+            offlineMode,
+          );
+          setUserSubscription(sub);
+          setSubscriptionLoaded(true);
+        } catch {
+          setSubscriptionLoaded(true);
+        }
+      } else {
+        setUserSubscription(null);
+        setSubscriptionLoaded(false);
+        setShowUpgradeModal(false);
       }
 
       if (firebaseUser && !offlineMode) {
@@ -860,6 +963,109 @@ export default function App() {
     return () => unsub();
   }, [offlineMode]);
 
+  // Real-time Firestore listener for current Google user's subscription (instant unlock when Admin approves 7-day trial or activates paid package)
+  useEffect(() => {
+    if (!authReady || !user || !user.email || offlineMode) return;
+    if (isSuperAdminEmail(user.email)) return;
+
+    const uid = user.uid;
+    const email = user.email;
+    const subRef = doc(db, "saasSubscriptions", uid);
+    const unsub = onSnapshot(
+      subRef,
+      (snap) => {
+        if (!snap.exists()) return;
+        const data = snap.data() as SaaSSubscriptionRecord;
+        const normalized: SaaSSubscriptionRecord = {
+          uid: data.uid || uid,
+          email: (data.email || email).toLowerCase(),
+          displayName: data.displayName || user.displayName || email.split("@")[0],
+          status: data.status || "pending_approval",
+          plan: data.plan || "pending",
+          billingCycle: data.billingCycle || "trial",
+          autoRenew: Boolean(data.autoRenew),
+          paymentStatus: data.paymentStatus || "none",
+          licenseKey: data.licenseKey || "",
+          startedAtMs: Number(data.startedAtMs || 0),
+          expiresAtMs: Number(data.expiresAtMs || 0),
+          lastPaymentAtMs: Number(data.lastPaymentAtMs || 0),
+          notes: data.notes || "",
+        };
+        setUserSubscription((prev) => {
+          const prevAllowed = prev ? evaluateSubscriptionAccess(prev, email).allowed : false;
+          const nextEval = evaluateSubscriptionAccess(normalized, email);
+          if (!prevAllowed && nextEval.allowed) {
+            setDemoPreviewWhilePending(false);
+            setShowUpgradeModal(false);
+            showToast(
+              lang === "vi"
+                ? `Tài khoản đã được duyệt: ${nextEval.planLabelVi} (Còn ${nextEval.daysLeft} ngày)!`
+                : `Account approved: ${nextEval.planLabelEn}!`,
+            );
+          }
+          if (nextEval.allowed && nextEval.daysLeft <= 2) {
+            void maybeNotifyExpiringSoon({
+              uid,
+              email,
+              displayName: normalized.displayName,
+              planLabelVi: nextEval.planLabelVi,
+              daysLeft: nextEval.daysLeft,
+              isTrial: nextEval.effectiveStatus === "trial_7d",
+              offlineMode,
+            });
+          }
+          return normalized;
+        });
+      },
+      (err) => {
+        console.warn("Live subscription onSnapshot note:", err);
+      },
+    );
+    return () => unsub();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authReady, user?.uid, user?.email, offlineMode]);
+
+  // Real-time Admin & User SaaS Lifecycle Notifications Listener
+  useEffect(() => {
+    if (!authReady || !user) {
+      setSaasNotifications([]);
+      prevTopNotifIdRef.current = null;
+      return;
+    }
+    const isSuper = isSuperAdminEmail(user.email);
+    const unsub = subscribeSaaSNotifications({
+      uid: user.uid,
+      isAdmin: isSuper,
+      offlineMode,
+      onUpdate: (items) => {
+        const newest = items[0];
+        if (
+          newest &&
+          !newest.read &&
+          prevTopNotifIdRef.current !== null &&
+          prevTopNotifIdRef.current !== newest.id
+        ) {
+          showToast(newest.title);
+          if (
+            typeof window !== "undefined" &&
+            "Notification" in window &&
+            Notification.permission === "granted"
+          ) {
+            try {
+              new Notification(newest.title, { body: newest.message });
+            } catch {
+              // ignore browser notification errors
+            }
+          }
+        }
+        prevTopNotifIdRef.current = newest?.id || "";
+        setSaasNotifications(items);
+      },
+    });
+    return () => unsub();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authReady, user?.uid, user?.email, offlineMode]);
+
   // Real-time Firestore listeners (strictly gated on authReady && user && !offlineMode)
   useEffect(() => {
     if (!authReady || !user || offlineMode) {
@@ -877,12 +1083,16 @@ export default function App() {
       onSnapshot(
         fanpagesQuery,
         (snap) => {
-          syncedFanpageIdsRef.current = new Set(snap.docs.map((d) => d.id));
+          const cloudIds = new Set(snap.docs.map((d) => d.id));
+          syncedFanpageIdsRef.current = cloudIds;
           const loaded = snap.docs.map((d) => ({
             id: d.id,
             ...(d.data() as Omit<FanpageAccount, "id">),
           }));
-          setFanpages(loaded);
+          setFanpages((prev) => {
+            const unsyncedLocal = prev.filter((item) => item.ownerId === uid && !cloudIds.has(item.id));
+            return [...loaded, ...unsyncedLocal];
+          });
         },
         (error) => handleFirestoreError(error, OperationType.LIST, "fanpages"),
       ),
@@ -893,12 +1103,16 @@ export default function App() {
       onSnapshot(
         postsQuery,
         (snap) => {
-          syncedPostIdsRef.current = new Set(snap.docs.map((d) => d.id));
+          const cloudIds = new Set(snap.docs.map((d) => d.id));
+          syncedPostIdsRef.current = cloudIds;
           const loaded = snap.docs.map((d) => ({
             id: d.id,
             ...(d.data() as Omit<ScheduledPost, "id">),
           }));
-          setPosts(loaded);
+          setPosts((prev) => {
+            const unsyncedLocal = prev.filter((item) => item.ownerId === uid && !cloudIds.has(item.id));
+            return [...loaded, ...unsyncedLocal];
+          });
         },
         (error) => handleFirestoreError(error, OperationType.LIST, "scheduledPosts"),
       ),
@@ -909,12 +1123,16 @@ export default function App() {
       onSnapshot(
         contactsQuery,
         (snap) => {
-          syncedContactIdsRef.current = new Set(snap.docs.map((d) => d.id));
+          const cloudIds = new Set(snap.docs.map((d) => d.id));
+          syncedContactIdsRef.current = cloudIds;
           const loaded = snap.docs.map((d) => ({
             id: d.id,
             ...(d.data() as Omit<ContactLead, "id">),
           }));
-          setContacts(loaded);
+          setContacts((prev) => {
+            const unsyncedLocal = prev.filter((item) => item.ownerId === uid && !cloudIds.has(item.id));
+            return [...loaded, ...unsyncedLocal];
+          });
         },
         (error) => handleFirestoreError(error, OperationType.LIST, "contacts"),
       ),
@@ -974,6 +1192,8 @@ export default function App() {
     }
     setActiveAccount(null);
     setDemoUnlocked(false);
+    setDemoPreviewWhilePending(false);
+    setSaasNotifications([]);
     setRoasterModeOpen(false);
     setTwoFactorVerified(false);
     setUnauthView("landing");
@@ -1699,7 +1919,7 @@ export default function App() {
   };
 
   const handleDeepJump = (section: NavSection, subTab?: string) => {
-    if (!canAccessSection(currentRole, section)) {
+    if (!hasSectionAccess(section)) {
       showToast(
         lang === "vi"
           ? `Quyền hiện tại (${ROLE_META[currentRole].shortVi}) không được phép truy cập mục này.`
@@ -1748,7 +1968,7 @@ export default function App() {
   const navGroups = rawNavGroups
     .map((group) => ({
       ...group,
-      items: group.items.filter((it) => canAccessSection(currentRole, it.id)),
+      items: group.items.filter((it) => hasSectionAccess(it.id)),
     }))
     .filter((group) => group.items.length > 0);
 
@@ -1759,9 +1979,10 @@ export default function App() {
       { id: "network-crm" as NavSection, shortLabel: lang === "vi" ? "CRM & Sỉ" : "CRM", icon: Users },
       { id: "ai-studio" as NavSection, shortLabel: lang === "vi" ? "Studio" : "Studio", icon: Sparkles },
     ]
-  ).filter((tab) => canAccessSection(currentRole, tab.id));
+  ).filter((tab) => hasSectionAccess(tab.id));
 
-  const unreadAlertsCount = alerts.filter((a) => !a.read).length;
+  const unreadAlertsCount =
+    alerts.filter((a) => !a.read).length + saasNotifications.filter((n) => !n.read).length;
 
   const lazyFallback = (
     <div className="space-y-5 animate-pulse py-2" aria-busy="true">
@@ -1978,6 +2199,74 @@ export default function App() {
     );
   }
 
+  // Commercial SaaS Gate for signed-in Google customers (Pending 7-Day Trial Approval / Expired / Unpaid Cutoff)
+  if (
+    user &&
+    subscriptionLoaded &&
+    userSubscription &&
+    !subscriptionEval.isSuperAdmin &&
+    ((!subscriptionEval.allowed && !demoPreviewWhilePending) || showUpgradeModal)
+  ) {
+    return (
+      <SubscriptionAccessGate
+        lang={lang}
+        subscription={userSubscription}
+        evaluation={subscriptionEval}
+        notifications={saasNotifications}
+        offlineMode={offlineMode}
+        onRefreshStatus={async () => {
+          if (!user.email) return;
+          const refreshed = await ensureGoogleUserSubscription(
+            user.uid,
+            user.email,
+            user.displayName,
+            offlineMode,
+          );
+          setUserSubscription(refreshed);
+          const ev = evaluateSubscriptionAccess(refreshed, user.email);
+          if (ev.allowed) {
+            setShowUpgradeModal(false);
+            setDemoPreviewWhilePending(false);
+            showToast(
+              lang === "vi"
+                ? `Đã kích hoạt: ${ev.planLabelVi} (Còn ${ev.daysLeft} ngày)!`
+                : `Activated: ${ev.planLabelEn}`,
+            );
+          } else {
+            showToast(
+              lang === "vi"
+                ? "Tài khoản vẫn đang chờ Admin duyệt hoặc gia hạn."
+                : "Still awaiting Admin approval or renewal.",
+            );
+          }
+        }}
+        onSubscriptionUpdated={(next) => {
+          setUserSubscription(next);
+          if (showUpgradeModal) {
+            showToast(
+              lang === "vi"
+                ? "Đã gửi yêu cầu nâng cấp/gia hạn tới Admin!"
+                : "Upgrade request sent to Admin!",
+            );
+          }
+        }}
+        onEnterDemoMode={() => {
+          if (showUpgradeModal) {
+            setShowUpgradeModal(false);
+            return;
+          }
+          setDemoPreviewWhilePending(true);
+          showToast(
+            lang === "vi"
+              ? "Đã vào Bản Demo! Bạn vẫn đăng nhập Google và sẽ nhận thông báo ngay khi Admin duyệt 7 ngày."
+              : "Entered Demo preview while staying signed in for instant approval notifications.",
+          );
+        }}
+        onSignOut={handleSignOut}
+      />
+    );
+  }
+
   // Dedicated Minimal Mobile Roastery & Packing View (forced for roaster role, optional preview for admin/manager)
   if (currentRole === "roaster" || roasterModeOpen) {
     return (
@@ -2052,7 +2341,10 @@ export default function App() {
                     type="button"
                     onMouseEnter={() => prefetchSection(item.id)}
                     onFocus={() => prefetchSection(item.id)}
-                    onClick={() => setActiveNav(item.id)}
+                    onClick={() => {
+                      if (item.id === "admin-cms") setCmsInitialTab("trial-approvals");
+                      setActiveNav(item.id);
+                    }}
                     className={`w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
                       active
                         ? "bg-blue-50 text-blue-700"
@@ -2484,20 +2776,118 @@ export default function App() {
               </button>
 
               {alertsOpen && (
-                <div className="absolute right-0 mt-2 w-[calc(100vw-32px)] sm:w-80 bg-white border border-slate-200 rounded-2xl shadow-xl overflow-hidden z-40">
-                  <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
-                    <span className="text-xs font-semibold text-slate-900">
-                      {lang === "vi" ? "Thông báo thời gian thực" : "Real-Time Push Alerts"}
+                <div className="absolute right-0 mt-2 w-[calc(100vw-32px)] sm:w-96 bg-white border border-slate-200 rounded-2xl shadow-xl overflow-hidden z-40">
+                  <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-900">
+                      {lang === "vi"
+                        ? "Trung tâm Thông báo Admin & User"
+                        : "Real-Time Notification Center"}
                     </span>
-                    <button
-                      type="button"
-                      onClick={handleEnableBrowserNotifications}
-                      className="text-[11px] font-medium text-blue-600 hover:text-blue-700"
-                    >
-                      {lang === "vi" ? "Bật thông báo đẩy" : "Enable Push"}
-                    </button>
+                    <div className="flex items-center gap-2.5">
+                      {saasNotifications.some((n) => !n.read) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void markAllSaaSNotificationsRead(saasNotifications, offlineMode);
+                            setSaasNotifications((prev) =>
+                              prev.map((n) => ({ ...n, read: true })),
+                            );
+                          }}
+                          className="text-[11px] font-medium text-slate-500 hover:text-slate-900"
+                        >
+                          {lang === "vi" ? "Đã đọc hết" : "Mark all read"}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={handleEnableBrowserNotifications}
+                        className="text-[11px] font-semibold text-blue-600 hover:text-blue-700"
+                      >
+                        {lang === "vi" ? "Bật đẩy" : "Push"}
+                      </button>
+                    </div>
                   </div>
-                  <div className="divide-y divide-slate-100 max-h-72 overflow-y-auto">
+                  <div className="divide-y divide-slate-100 max-h-96 overflow-y-auto">
+                    {saasNotifications.length > 0 && (
+                      <div className="px-4 py-1.5 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                        {subscriptionEval.isSuperAdmin
+                          ? lang === "vi"
+                            ? `Tác vụ Khách hàng SaaS (${saasNotifications.length})`
+                            : `SaaS Customer Activity (${saasNotifications.length})`
+                          : lang === "vi"
+                            ? `Thông báo Tài khoản & Gói (${saasNotifications.length})`
+                            : `Account & Subscription Alerts (${saasNotifications.length})`}
+                      </div>
+                    )}
+                    {saasNotifications.map((ntf) => (
+                      <button
+                        key={ntf.id}
+                        type="button"
+                        onClick={() => {
+                          if (!ntf.read) {
+                            void markSaaSNotificationRead(ntf.id, offlineMode);
+                            setSaasNotifications((prev) =>
+                              prev.map((item) =>
+                                item.id === ntf.id ? { ...item, read: true } : item,
+                              ),
+                            );
+                          }
+                          setAlertsOpen(false);
+                          if (subscriptionEval.isSuperAdmin) {
+                            handleDeepJump("admin-cms", "trial-approvals");
+                          } else if (
+                            ntf.eventType === "trial_approved" ||
+                            ntf.eventType === "package_activated" ||
+                            ntf.eventType === "package_renewed"
+                          ) {
+                            setDemoPreviewWhilePending(false);
+                            setShowUpgradeModal(false);
+                          } else if (
+                            ntf.eventType === "expiring_soon" ||
+                            ntf.eventType === "access_cutoff"
+                          ) {
+                            setShowUpgradeModal(true);
+                          }
+                        }}
+                        className={`w-full text-left p-3.5 space-y-1 hover:bg-slate-50 transition-colors ${
+                          !ntf.read ? "bg-blue-50/40" : ""
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2 text-xs">
+                          <span className="font-semibold text-slate-900 flex items-center gap-1.5">
+                            {!ntf.read && (
+                              <span className="w-2 h-2 rounded-full bg-blue-600 shrink-0" />
+                            )}
+                            <span
+                              className={
+                                ntf.severity === "success"
+                                  ? "text-emerald-800"
+                                  : ntf.severity === "warning"
+                                    ? "text-amber-800"
+                                    : "text-slate-900"
+                              }
+                            >
+                              {ntf.title}
+                            </span>
+                          </span>
+                          <span className="text-[10px] text-slate-400 shrink-0">
+                            {formatRelativeTimeVi(ntf.createdAtMs, lang)}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-600 leading-relaxed">{ntf.message}</p>
+                        {subscriptionEval.isSuperAdmin && (
+                          <div className="text-[11px] font-semibold text-blue-600 pt-0.5">
+                            {lang === "vi" ? "Mở Duyệt 7 ngày & Gói →" : "Open Approvals →"}
+                          </div>
+                        )}
+                      </button>
+                    ))}
+
+                    {alerts.length > 0 && (
+                      <div className="px-4 py-1.5 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                        {lang === "vi" ? "Vận hành hệ thống" : "System Operations"}
+                      </div>
+                    )}
                     {alerts.map((al) => (
                       <div key={al.id} className="p-3.5 space-y-1">
                         <div className="flex items-center justify-between gap-2 text-xs">
@@ -2540,7 +2930,7 @@ export default function App() {
               </span>
             </button>
 
-            {canAccessSection(currentRole, "automation") && (
+            {hasSectionAccess("automation") && (
               <button
                 type="button"
                 onClick={() => setActiveNav("automation")}
@@ -2579,6 +2969,67 @@ export default function App() {
           </div>
         )}
 
+        {demoPreviewWhilePending && user && !subscriptionEval.allowed && (
+          <div className="mx-4 sm:mx-6 mt-4 px-4 py-2.5 text-xs text-blue-950 bg-blue-50 border border-blue-200 rounded-xl flex flex-wrap items-center justify-between gap-2">
+            <span className="font-medium">
+              {lang === "vi"
+                ? `Bạn đang trải nghiệm Bản Demo (${user.email}) trong lúc chờ Admin duyệt Dùng thử 7 ngày — Hệ thống sẽ tự động báo chuông & chuyển sang không gian riêng ngay khi được duyệt.`
+                : `Demo preview active (${user.email}) while awaiting 7-day trial approval.`}
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={async () => {
+                  if (!user.email) return;
+                  const refreshed = await ensureGoogleUserSubscription(
+                    user.uid,
+                    user.email,
+                    user.displayName,
+                    offlineMode,
+                  );
+                  setUserSubscription(refreshed);
+                  const ev = evaluateSubscriptionAccess(refreshed, user.email);
+                  if (ev.allowed) {
+                    setDemoPreviewWhilePending(false);
+                    showToast(
+                      lang === "vi"
+                        ? `Đã được duyệt: ${ev.planLabelVi}! Đang chuyển vào không gian riêng...`
+                        : `Approved: ${ev.planLabelEn}!`,
+                    );
+                  } else {
+                    showToast(
+                      lang === "vi"
+                        ? "Admin chưa bấm duyệt — bạn vẫn có thể tiếp tục trải nghiệm Bản Demo."
+                        : "Still awaiting Admin approval.",
+                    );
+                  }
+                }}
+                className="px-3 py-1.5 font-semibold text-blue-700 bg-white hover:bg-blue-100 border border-blue-200 rounded-lg whitespace-nowrap"
+              >
+                {lang === "vi" ? "Kiểm tra duyệt" : "Check Status"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setDemoPreviewWhilePending(false)}
+                className="px-3 py-1.5 font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg whitespace-nowrap"
+              >
+                {lang === "vi" ? "Cổng duyệt 7N / Mua gói" : "Trial / Upgrade Gate"}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {user && userSubscription && !subscriptionEval.isSuperAdmin && subscriptionEval.allowed && (
+          <div className="mx-4 sm:mx-6 mt-4">
+            <SubscriptionStatusBanner
+              lang={lang}
+              subscription={userSubscription}
+              evaluation={subscriptionEval}
+              onRequestUpgrade={() => setShowUpgradeModal(true)}
+            />
+          </div>
+        )}
+
         <main className="flex-1 px-4 py-5 sm:p-6 lg:p-7 max-w-[1360px] w-full mx-auto pb-28 lg:pb-16">
           <Suspense fallback={lazyFallback}>
             {activeNav === "overview" && (
@@ -2606,7 +3057,7 @@ export default function App() {
               />
             )}
 
-            {activeNav === "automation" && canAccessSection(currentRole, "automation") && (
+            {activeNav === "automation" && hasSectionAccess("automation") && (
               <AutomationView
                 key={`auto-${workspaceVersion}`}
                 lang={lang}
@@ -2633,7 +3084,7 @@ export default function App() {
               />
             )}
 
-            {activeNav === "ai-studio" && canAccessSection(currentRole, "ai-studio") && (
+            {activeNav === "ai-studio" && hasSectionAccess("ai-studio") && (
               <AiStudioView
                 key={`studio-${workspaceVersion}`}
                 lang={lang}
@@ -2646,7 +3097,7 @@ export default function App() {
               />
             )}
 
-            {activeNav === "scheduler" && canAccessSection(currentRole, "scheduler") && (
+            {activeNav === "scheduler" && hasSectionAccess("scheduler") && (
               <SchedulerView
                 key={`sched-${workspaceVersion}`}
                 lang={lang}
@@ -2663,7 +3114,7 @@ export default function App() {
               />
             )}
 
-            {activeNav === "connections" && canAccessSection(currentRole, "connections") && (
+            {activeNav === "connections" && hasSectionAccess("connections") && (
               <SocialConnectionsView
                 lang={lang}
                 fanpages={fanpages}
@@ -2672,7 +3123,7 @@ export default function App() {
               />
             )}
 
-            {activeNav === "network-crm" && canAccessSection(currentRole, "network-crm") && (
+            {activeNav === "network-crm" && hasSectionAccess("network-crm") && (
               <NetworkCrmView
                 key={`crm-${workspaceVersion}`}
                 lang={lang}
@@ -2689,7 +3140,7 @@ export default function App() {
               />
             )}
 
-            {activeNav === "analytics" && canAccessSection(currentRole, "analytics") && (
+            {activeNav === "analytics" && hasSectionAccess("analytics") && (
               <AnalyticsView
                 lang={lang}
                 fanpages={fanpages}
@@ -2698,7 +3149,7 @@ export default function App() {
               />
             )}
 
-            {activeNav === "security-cloud" && canAccessSection(currentRole, "security-cloud") && (
+            {activeNav === "security-cloud" && hasSectionAccess("security-cloud") && (
               <SecurityCloudView
                 lang={lang}
                 antiBan={antiBan}
@@ -2720,21 +3171,63 @@ export default function App() {
               />
             )}
 
-            {activeNav === "admin-cms" && canAccessSection(currentRole, "admin-cms") && (
+            {activeNav === "admin-cms" && hasSectionAccess("admin-cms") && (
               <AdminCmsView
                 lang={lang}
                 initialTab={cmsInitialTab}
                 ownerNamespace={workspaceNamespace}
                 isDemoMode={!isRealSignedInAccount}
+                offlineMode={offlineMode}
                 currentRole={currentRole}
                 activeAccount={activeAccount}
                 team={team}
                 posts={posts}
                 auditLogs={auditLogs}
-                onSyncTeam={setTeam}
+                onSyncTeam={(members) => {
+                  setTeam(members);
+                  if (activeAccount) {
+                    const matched = members.find(
+                      (m) =>
+                        m.id === activeAccount.id ||
+                        (m.email &&
+                          activeAccount.email &&
+                          m.email.toLowerCase() === activeAccount.email.toLowerCase()),
+                    );
+                    if (matched) {
+                      setActiveAccount((prev) =>
+                        prev
+                          ? {
+                              ...prev,
+                              displayName: matched.displayName,
+                              role: matched.role,
+                              status: matched.status || prev.status,
+                              customSections: matched.customSections,
+                            }
+                          : prev,
+                      );
+                    }
+                  }
+                }}
                 onChangeMemberRole={(memberId, role) =>
                   setTeam((prev) => prev.map((m) => (m.id === memberId ? { ...m, role } : m)))
                 }
+                onAuditAction={(action, details) => {
+                  const entry: CmsAuditLog = {
+                    id: `audit-${Date.now()}`,
+                    actorId: ownerId,
+                    actorName: activeAccount?.displayName || user?.displayName || persona.name,
+                    action,
+                    category: "security",
+                    details,
+                    timestamp: new Date().toLocaleString("vi-VN", {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                      day: "2-digit",
+                      month: "2-digit",
+                    }),
+                  };
+                  setAuditLogs((prev) => [entry, ...prev].slice(0, 120));
+                }}
                 onApprovePost={(postId) => handleUpdatePostStatus(postId, "scheduled")}
                 onSubmitFeedback={handleSubmitFeedback}
                 onOpenAccountModal={() => setAccountModalOpen(true)}
@@ -2844,7 +3337,7 @@ export default function App() {
         }}
         onSignOut={handleSignOut}
         onOpenAdminPanel={
-          canAccessSection(currentRole, "admin-cms") ? () => setActiveNav("admin-cms") : undefined
+          hasSectionAccess("admin-cms") ? () => handleDeepJump("admin-cms", "team") : undefined
         }
         onOpenRoasterMode={
           canOpenRoasterMode(currentRole) ? () => setRoasterModeOpen(true) : undefined

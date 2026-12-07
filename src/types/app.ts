@@ -93,6 +93,7 @@ export interface TeamMember {
   status?: "active" | "suspended";
   twoFactorEnabled: boolean;
   assignedPages: number;
+  customSections?: NavSection[];
   lastActive: string;
   createdAt?: string;
 }

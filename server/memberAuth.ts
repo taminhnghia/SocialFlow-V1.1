@@ -12,6 +12,7 @@ export interface StoredMemberRecord {
   status: "active" | "suspended";
   twoFactorEnabled: boolean;
   assignedPages: number;
+  customSections?: string[];
   passwordSalt?: string;
   passwordHash?: string;
   lastActive: string;
@@ -28,6 +29,7 @@ export interface PublicMemberProfile {
   status: "active" | "suspended";
   twoFactorEnabled: boolean;
   assignedPages: number;
+  customSections?: string[];
   lastActive: string;
   createdAt: string;
 }
@@ -40,6 +42,10 @@ interface ActiveSession {
 
 const VALID_ROLES = new Set<MemberRole>(["admin", "manager", "editor", "roaster", "viewer"]);
 const INITIAL_OWNER_GOOGLE_EMAIL = "taminhnghia.vn@gmail.com";
+const OWNER_GOOGLE_EMAILS = new Set<string>([
+  "taminhnghia.vn@gmail.com",
+  "taminhnghia.com@gmail.com",
+]);
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 
 const members: StoredMemberRecord[] = [
@@ -48,6 +54,19 @@ const members: StoredMemberRecord[] = [
     displayName: "Minh Nghĩa (Chủ sở hữu · Google ID)",
     username: "owner",
     email: INITIAL_OWNER_GOOGLE_EMAIL,
+    authType: "google",
+    role: "admin",
+    status: "active",
+    twoFactorEnabled: true,
+    assignedPages: 5,
+    lastActive: "Đang hoạt động",
+    createdAt: "2026-12-01",
+  },
+  {
+    id: "tm-google-owner-com",
+    displayName: "Minh Nghĩa (Admin · Google ID)",
+    username: "taminhnghia",
+    email: "taminhnghia.com@gmail.com",
     authType: "google",
     role: "admin",
     status: "active",
@@ -97,6 +116,7 @@ function toPublicMember(rec: StoredMemberRecord): PublicMemberProfile {
     status: rec.status,
     twoFactorEnabled: rec.twoFactorEnabled,
     assignedPages: rec.assignedPages,
+    customSections: rec.customSections,
     lastActive: rec.lastActive,
     createdAt: rec.createdAt,
   };
@@ -226,7 +246,7 @@ export function loginMember(payload: {
 
   const found = members.find(
     (m) =>
-      m.authType === "member" &&
+      Boolean(m.passwordSalt && m.passwordHash) &&
       (normalizeId(m.username) === idClean || normalizeId(m.email) === idClean),
   );
   if (!found || !found.passwordSalt || !found.passwordHash) {
@@ -296,17 +316,30 @@ export function registerPublicMember(payload: {
   return { ok: true, token, member: toPublicMember(record) };
 }
 
-export function resolveGoogleEmailProfile(email: string, displayName?: string): PublicMemberProfile {
+export function resolveGoogleEmailProfile(
+  email: string,
+  displayName?: string,
+): { member: PublicMemberProfile; token: string | null } {
   const cleanEmail = normalizeId(email);
   const existing = members.find((m) => normalizeId(m.email) === cleanEmail);
   if (existing) {
+    if (OWNER_GOOGLE_EMAILS.has(cleanEmail) && existing.role !== "admin") {
+      existing.role = "admin";
+      existing.status = "active";
+    }
+    if (displayName && displayName.trim().length >= 2 && existing.displayName.startsWith("Google")) {
+      existing.displayName = displayName.trim().slice(0, 80);
+    }
     existing.lastActive = `Google ID · ${new Date().toLocaleTimeString("vi-VN", {
       hour: "2-digit",
       minute: "2-digit",
     })}`;
-    return toPublicMember(existing);
+    const token = existing.status === "active" ? issueSession(existing.id) : null;
+    return { member: toPublicMember(existing), token };
   }
-  const role: MemberRole = cleanEmail === INITIAL_OWNER_GOOGLE_EMAIL ? "admin" : "viewer";
+  // Every new SaaS user signing in with Google owns their own isolated personal workspace -> admin by default
+  // (Pre-provisioned staff accounts already hit the `existing` branch above and keep their assigned RBAC role)
+  const role: MemberRole = "admin";
   const record: StoredMemberRecord = {
     id: `g-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
     displayName: String(displayName || cleanEmail.split("@")[0] || "Google Member").slice(0, 80),
@@ -316,12 +349,13 @@ export function resolveGoogleEmailProfile(email: string, displayName?: string): 
     role,
     status: "active",
     twoFactorEnabled: true,
-    assignedPages: role === "admin" ? 5 : 1,
+    assignedPages: 5,
     lastActive: "Vừa đăng nhập Google ID",
     createdAt: new Date().toISOString().slice(0, 10),
   };
   members.push(record);
-  return toPublicMember(record);
+  const token = issueSession(record.id);
+  return { member: toPublicMember(record), token };
 }
 
 export function listAllMembers(): PublicMemberProfile[] {
@@ -336,6 +370,7 @@ export function adminCreateMember(payload: {
   role: MemberRole;
   password?: string;
   assignedPages?: number;
+  customSections?: string[];
 }): { ok: true; member: PublicMemberProfile } | { ok: false; error: string } {
   const displayName = String(payload.displayName || "").trim().slice(0, 80);
   const email = normalizeId(payload.email);
@@ -375,6 +410,9 @@ export function adminCreateMember(payload: {
     status: "active",
     twoFactorEnabled: authType === "google",
     assignedPages: Math.max(0, Math.min(20, Number(payload.assignedPages) || 1)),
+    customSections: Array.isArray(payload.customSections)
+      ? payload.customSections.map((s) => String(s)).slice(0, 12)
+      : undefined,
     passwordSalt,
     passwordHash,
     lastActive: authType === "google" ? "Chờ đăng nhập Google ID" : "Tài khoản mới tạo",
@@ -387,9 +425,11 @@ export function adminCreateMember(payload: {
 export function adminUpdateMember(
   id: string,
   patch: {
+    displayName?: string;
     role?: MemberRole;
     status?: "active" | "suspended";
     assignedPages?: number;
+    customSections?: string[] | null;
     newPassword?: string;
   },
 ): { ok: true; member: PublicMemberProfile } | { ok: false; error: string } {
@@ -406,6 +446,9 @@ export function adminUpdateMember(
     return { ok: false, error: "Không thể hạ quyền hoặc khóa Quản trị viên duy nhất." };
   }
 
+  if (typeof patch.displayName === "string" && patch.displayName.trim().length >= 2) {
+    target.displayName = patch.displayName.trim().slice(0, 80);
+  }
   if (patch.role) target.role = sanitizeRole(patch.role, target.role);
   if (patch.status === "active" || patch.status === "suspended") {
     target.status = patch.status;
@@ -417,6 +460,11 @@ export function adminUpdateMember(
   }
   if (typeof patch.assignedPages === "number" && Number.isFinite(patch.assignedPages)) {
     target.assignedPages = Math.max(0, Math.min(20, Math.round(patch.assignedPages)));
+  }
+  if (patch.customSections === null) {
+    target.customSections = undefined;
+  } else if (Array.isArray(patch.customSections)) {
+    target.customSections = patch.customSections.map((s) => String(s)).slice(0, 12);
   }
   if (typeof patch.newPassword === "string" && patch.newPassword.length > 0) {
     if (patch.newPassword.length < 8) {

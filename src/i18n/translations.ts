@@ -110,7 +110,7 @@ export const TRANSLATIONS: Record<
       "network-crm": "CRM, Chốt Đơn & Báo Giá",
       analytics: "Phân tích & ROI",
       "security-cloud": "Bảo mật & Tích hợp",
-      "admin-cms": "Quản trị Team & CMS",
+      "admin-cms": "Quản lý User & Admin",
     },
     actions: {
       newCampaign: "Tạo chiến dịch AI",
@@ -216,7 +216,7 @@ export const TRANSLATIONS: Record<
       "network-crm": "CRM, Sales & Quotes",
       analytics: "Analytics & ROI",
       "security-cloud": "Security & Integrations",
-      "admin-cms": "Team Admin & CMS",
+      "admin-cms": "Users & Admin RBAC",
     },
     actions: {
       newCampaign: "New AI Campaign",

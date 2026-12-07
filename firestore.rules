@@ -25,6 +25,7 @@ service cloud.firestore {
     function isAdmin() {
       return isVerified() && (
         request.auth.token.email == 'taminhnghia.vn@gmail.com' ||
+        request.auth.token.email == 'taminhnghia.com@gmail.com' ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
@@ -129,6 +130,54 @@ service cloud.firestore {
         && data.action is string && data.action.size() >= 1 && data.action.size() <= 200
         && data.category in ['cms', 'security', 'automation', 'feedback']
         && data.details is string && data.details.size() >= 1 && data.details.size() <= 600
+        && data.createdAt is timestamp;
+    }
+
+    function isValidWorkspaceVault(data) {
+      return data.keys().hasAll(['uid', 'schemaVersion', 'updatedAtMs', 'payloadJson', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'schemaVersion', 'updatedAtMs', 'payloadJson', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.schemaVersion is number && data.schemaVersion >= 1 && data.schemaVersion <= 100
+        && data.updatedAtMs is number && data.updatedAtMs >= 0 && data.updatedAtMs <= 9999999999999
+        && data.payloadJson is string && data.payloadJson.size() >= 2 && data.payloadJson.size() <= 650000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSaaSSubscription(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'status', 'plan', 'billingCycle', 'autoRenew', 'paymentStatus', 'licenseKey', 'startedAtMs', 'expiresAtMs', 'lastPaymentAtMs', 'notes', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'status', 'plan', 'billingCycle', 'autoRenew', 'paymentStatus', 'licenseKey', 'startedAtMs', 'expiresAtMs', 'lastPaymentAtMs', 'notes', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.status in ['pending_approval', 'trial_7d', 'active', 'expired', 'suspended_unpaid']
+        && data.plan in ['pending', 'trial_7d', 'starter', 'pro', 'agency']
+        && data.billingCycle in ['trial', 'monthly', 'annual']
+        && data.autoRenew is bool
+        && data.paymentStatus in ['none', 'pending_payment', 'paid', 'overdue']
+        && data.licenseKey is string && data.licenseKey.size() <= 64
+        && data.startedAtMs is number && data.startedAtMs >= 0 && data.startedAtMs <= 9999999999999
+        && data.expiresAtMs is number && data.expiresAtMs >= 0 && data.expiresAtMs <= 9999999999999
+        && data.lastPaymentAtMs is number && data.lastPaymentAtMs >= 0 && data.lastPaymentAtMs <= 9999999999999
+        && data.notes is string && data.notes.size() <= 400
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSaaSNotification(data) {
+      return data.keys().hasAll(['recipientType', 'recipientUid', 'actorUid', 'actorEmail', 'eventType', 'title', 'message', 'severity', 'read', 'createdAtMs', 'createdAt'])
+        && data.keys().hasOnly(['recipientType', 'recipientUid', 'actorUid', 'actorEmail', 'eventType', 'title', 'message', 'severity', 'read', 'createdAtMs', 'createdAt'])
+        && data.recipientType in ['admin', 'user']
+        && isValidId(data.recipientUid)
+        && isValidId(data.actorUid)
+        && data.actorEmail is string && data.actorEmail.size() >= 3 && data.actorEmail.size() <= 200
+        && data.eventType in ['user_registered', 'trial_requested', 'trial_approved', 'payment_submitted', 'package_activated', 'package_renewed', 'expiring_soon', 'access_cutoff']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 500
+        && data.severity in ['info', 'success', 'warning']
+        && data.read is bool
+        && data.createdAtMs is number && data.createdAtMs >= 0 && data.createdAtMs <= 9999999999999
         && data.createdAt is timestamp;
     }
 
@@ -287,6 +336,112 @@ service cloud.firestore {
         && incoming().actorId == request.auth.uid
         && incoming().createdAt == request.time;
       allow update, delete: if false;
+    }
+
+    // Owner-Isolated Production Workspace Vault (Zero-loss persistence across Vercel redeploys & devices)
+    match /workspaceVaults/{userId} {
+      allow get: if isVerified() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if false;
+      allow create: if isVerified() && isValidId(userId)
+        && isValidWorkspaceVault(incoming())
+        && request.auth.uid == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(userId)
+        && isValidWorkspaceVault(incoming())
+        && request.auth.uid == userId
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['schemaVersion', 'updatedAtMs', 'payloadJson', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // SaaS Subscription Lifecycle (Admin Trial Approval, Paid Tiers, Auto-Renew & Unpaid Cutoff)
+    match /saasSubscriptions/{subId} {
+      allow get: if isVerified() && isValidId(subId) && (request.auth.uid == subId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerified() && isValidId(subId)
+        && isValidSaaSSubscription(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            request.auth.uid == subId
+            && incoming().uid == request.auth.uid
+            && incoming().email == request.auth.token.email
+            && incoming().status == 'pending_approval'
+            && incoming().plan == 'pending'
+            && incoming().billingCycle == 'trial'
+            && incoming().autoRenew == false
+            && incoming().paymentStatus == 'none'
+            && incoming().licenseKey == ''
+            && incoming().expiresAtMs == 0
+          )
+        );
+      allow update: if isVerified() && isValidId(subId)
+        && isValidSaaSSubscription(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            request.auth.uid == subId
+            && incoming().email == existing().email
+            && incoming().status == existing().status
+            && incoming().plan == existing().plan
+            && incoming().billingCycle == existing().billingCycle
+            && incoming().autoRenew == existing().autoRenew
+            && incoming().licenseKey == existing().licenseKey
+            && incoming().startedAtMs == existing().startedAtMs
+            && incoming().expiresAtMs == existing().expiresAtMs
+            && incoming().lastPaymentAtMs == existing().lastPaymentAtMs
+            && incoming().paymentStatus == 'pending_payment'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'notes', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(subId);
+    }
+
+    // Real-time Lifecycle Notifications for Admin & Users
+    match /saasNotifications/{notifId} {
+      allow get: if isVerified() && isValidId(notifId)
+        && (isAdmin() || (existing().recipientType == 'user' && existing().recipientUid == request.auth.uid));
+      allow list: if isVerified() && (
+        (isAdmin() && existing().recipientType == 'admin') ||
+        (existing().recipientType == 'user' && existing().recipientUid == request.auth.uid)
+      );
+      allow create: if isVerified() && isValidId(notifId)
+        && isValidSaaSNotification(incoming())
+        && incoming().createdAt == request.time
+        && (
+          isAdmin() ||
+          (
+            incoming().actorUid == request.auth.uid
+            && incoming().actorEmail == request.auth.token.email
+            && incoming().read == false
+            && incoming().eventType in ['user_registered', 'trial_requested', 'payment_submitted', 'expiring_soon']
+            && (
+              (incoming().recipientType == 'admin' && incoming().recipientUid == 'admin') ||
+              (incoming().recipientType == 'user' && incoming().recipientUid == request.auth.uid)
+            )
+          )
+        );
+      allow update: if isVerified() && isValidId(notifId)
+        && isValidSaaSNotification(incoming())
+        && incoming().recipientType == existing().recipientType
+        && incoming().recipientUid == existing().recipientUid
+        && incoming().actorUid == existing().actorUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['read'])
+        && incoming().read == true
+        && (
+          (isAdmin() && existing().recipientType == 'admin') ||
+          (existing().recipientType == 'user' && existing().recipientUid == request.auth.uid)
+        );
+      allow delete: if isAdmin() && isValidId(notifId);
     }
   }
 }

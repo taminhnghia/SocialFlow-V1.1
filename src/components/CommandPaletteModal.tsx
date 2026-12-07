@@ -423,6 +423,18 @@ export function CommandPaletteModal({
         icon: Building2,
         action: () => go("admin-cms", "saas-customers"),
       },
+      {
+        id: "tool-user-rbac",
+        group: lang === "vi" ? "Quản trị & Bảo mật" : "Admin & Security",
+        title:
+          lang === "vi"
+            ? "Quản Lý User, Phân Quyền Admin & Ma Trận RBAC"
+            : "User Management, Admin Roles & RBAC Matrix",
+        subtitle: "Thêm User Google ID / Thành viên, cấp quyền Admin, tùy chỉnh 9 phân hệ, khóa & đổi mật khẩu",
+        keywords: "user admin phan quyen rbac thanh vien nhan vien khoa tai khoan doi mat khau google id",
+        icon: UserCog,
+        action: () => go("admin-cms", "team"),
+      },
       ...(onExportCeoWord
         ? [
             {

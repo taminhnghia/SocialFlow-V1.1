@@ -13,6 +13,7 @@ export interface AuthenticatedAccount {
   authType: "google" | "member";
   role: UserRole;
   status: "active" | "suspended";
+  customSections?: NavSection[];
 }
 
 interface StaticMemberRecord extends TeamMember {
@@ -27,6 +28,27 @@ interface StaticMemberRecord extends TeamMember {
 
 const STATIC_MEMBERS_KEY = "socialflow_rbac_members_v1";
 export const INITIAL_OWNER_GOOGLE_EMAIL = "taminhnghia.vn@gmail.com";
+export const OWNER_GOOGLE_EMAILS = new Set<string>([
+  "taminhnghia.vn@gmail.com",
+  "taminhnghia.com@gmail.com",
+]);
+
+export const ALL_NAV_SECTIONS: {
+  id: NavSection;
+  labelVi: string;
+  labelEn: string;
+  groupVi: string;
+}[] = [
+  { id: "overview", labelVi: "Tổng quan", labelEn: "Overview", groupVi: "Điều hành" },
+  { id: "automation", labelVi: "Tự động hóa", labelEn: "Automation", groupVi: "Điều hành" },
+  { id: "ai-studio", labelVi: "Studio Nội dung AI", labelEn: "AI Studio", groupVi: "Nội dung & Kênh" },
+  { id: "scheduler", labelVi: "Lịch đăng & Fanpage", labelEn: "Scheduler", groupVi: "Nội dung & Kênh" },
+  { id: "connections", labelVi: "Kết nối MXH", labelEn: "Connections", groupVi: "Nội dung & Kênh" },
+  { id: "network-crm", labelVi: "CRM & Sổ Đơn", labelEn: "CRM & Orders", groupVi: "Bán hàng & Hệ thống" },
+  { id: "analytics", labelVi: "Phân tích & ROI", labelEn: "Analytics & ROI", groupVi: "Bán hàng & Hệ thống" },
+  { id: "security-cloud", labelVi: "Bảo mật & Tích hợp", labelEn: "Security & Cloud", groupVi: "Bán hàng & Hệ thống" },
+  { id: "admin-cms", labelVi: "Quản lý User & Admin", labelEn: "Users & Admin", groupVi: "Bán hàng & Hệ thống" },
+];
 
 // Strictly in-memory Bearer token (never persisted to localStorage/sessionStorage)
 let inMemoryBearerToken: string | null = null;
@@ -85,8 +107,25 @@ export const ROLE_META: Record<
   },
 };
 
-export function canAccessSection(role: UserRole, section: NavSection): boolean {
+export function getDefaultSectionsForRole(role: UserRole): NavSection[] {
+  if (role === "admin") return ALL_NAV_SECTIONS.map((s) => s.id);
+  if (role === "manager") {
+    return ALL_NAV_SECTIONS.map((s) => s.id).filter((s) => s !== "security-cloud");
+  }
+  if (role === "editor") return ["overview", "ai-studio", "scheduler", "connections"];
+  if (role === "roaster") return [];
+  return ["overview", "analytics"];
+}
+
+export function canAccessSection(
+  role: UserRole,
+  section: NavSection,
+  customSections?: NavSection[] | null,
+): boolean {
   if (role === "admin") return true;
+  if (Array.isArray(customSections) && customSections.length > 0) {
+    return customSections.includes(section);
+  }
   if (role === "manager") return section !== "security-cloud";
   if (role === "editor") return ["overview", "ai-studio", "scheduler", "connections"].includes(section);
   if (role === "roaster") return false; // Roasters stay in dedicated mobile Roastery screen
@@ -179,13 +218,39 @@ function loadStaticMembers(): StaticMemberRecord[] {
       lastActive: "Đang hoạt động",
       createdAt: "2026-12-01",
     },
+    {
+      id: "tm-google-owner-com",
+      displayName: "Minh Nghĩa (Admin · Google ID)",
+      username: "taminhnghia",
+      email: "taminhnghia.com@gmail.com",
+      authType: "google",
+      role: "admin",
+      status: "active",
+      twoFactorEnabled: true,
+      assignedPages: 5,
+      lastActive: "Đang hoạt động",
+      createdAt: "2026-12-01",
+    },
   ];
   if (typeof window === "undefined") return fallback;
   try {
     const raw = window.localStorage.getItem(STATIC_MEMBERS_KEY);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0 ? (parsed as StaticMemberRecord[]) : fallback;
+    if (!Array.isArray(parsed) || parsed.length === 0) return fallback;
+    // Auto-heal owner accounts if previously cached as viewer
+    let healed = false;
+    const list = (parsed as StaticMemberRecord[]).map((m) => {
+      if (m.email && OWNER_GOOGLE_EMAILS.has(m.email.trim().toLowerCase()) && m.role !== "admin") {
+        healed = true;
+        return { ...m, role: "admin" as UserRole, status: "active" as const };
+      }
+      return m;
+    });
+    if (healed) {
+      window.localStorage.setItem(STATIC_MEMBERS_KEY, JSON.stringify(list));
+    }
+    return list;
   } catch {
     return fallback;
   }
@@ -211,6 +276,7 @@ function toPublicTeamMember(rec: StaticMemberRecord): TeamMember {
     status: rec.status,
     twoFactorEnabled: rec.twoFactorEnabled,
     assignedPages: rec.assignedPages,
+    customSections: rec.customSections,
     lastActive: rec.lastActive,
     createdAt: rec.createdAt,
   };
@@ -330,7 +396,7 @@ export async function loginMemberAccount(payload: {
   const list = loadStaticMembers();
   const found = list.find(
     (m) =>
-      m.authType === "member" &&
+      Boolean(m.passwordSaltHex && m.passwordHashHex) &&
       (m.username.toLowerCase() === idClean || m.email.toLowerCase() === idClean),
   );
   if (!found || !found.passwordSaltHex || !found.passwordHashHex) {
@@ -416,26 +482,62 @@ export async function resolveGoogleUserAccount(
   email: string,
   displayName?: string | null,
 ): Promise<AuthenticatedAccount> {
-  const srv = await tryServerJson("/api/auth/google-role", {
-    method: "POST",
-    body: JSON.stringify({ email, displayName: displayName || "" }),
-  });
-  if (srv?.ok && srv.data.member) {
-    return srv.data.member as AuthenticatedAccount;
-  }
-
   const cleanEmail = email.trim().toLowerCase();
   const list = loadStaticMembers();
-  const existing = list.find((m) => m.email.toLowerCase() === cleanEmail);
-  if (existing) {
-    existing.lastActive = `Google ID · ${new Date().toLocaleTimeString("vi-VN", {
+  const localExisting = list.find((m) => m.email.toLowerCase() === cleanEmail);
+
+  const srv = await tryServerJson("/api/auth/google-role", {
+    method: "POST",
+    body: JSON.stringify({ email: cleanEmail, displayName: displayName || "" }),
+  });
+  if (srv?.ok && srv.data.member) {
+    if (typeof srv.data.token === "string" && srv.data.token) {
+      inMemoryBearerToken = srv.data.token;
+    }
+    const serverMember = srv.data.member as AuthenticatedAccount;
+    // Preserve custom role/sections if admin configured them locally on Vercel static/serverless
+    const mergedRole: UserRole = OWNER_GOOGLE_EMAILS.has(cleanEmail)
+      ? "admin"
+      : localExisting?.role || serverMember.role || "admin";
+    const merged: StaticMemberRecord = {
+      id: localExisting?.id || serverMember.id,
+      displayName: (displayName || localExisting?.displayName || serverMember.displayName || cleanEmail.split("@")[0]).slice(0, 80),
+      username: localExisting?.username || serverMember.username || cleanEmail.split("@")[0]?.slice(0, 32) || "google_user",
+      email: cleanEmail,
+      authType: "google",
+      role: mergedRole,
+      status: OWNER_GOOGLE_EMAILS.has(cleanEmail) ? "active" : (localExisting?.status || serverMember.status || "active"),
+      twoFactorEnabled: true,
+      assignedPages: localExisting?.assignedPages ?? (mergedRole === "admin" ? 5 : 1),
+      customSections: localExisting?.customSections ?? serverMember.customSections,
+      lastActive: `Google ID · ${new Date().toLocaleTimeString("vi-VN", {
+        hour: "2-digit",
+        minute: "2-digit",
+      })}`,
+      createdAt: localExisting?.createdAt || new Date().toISOString().slice(0, 10),
+    };
+    const nextList = localExisting
+      ? list.map((m) => (m.email.toLowerCase() === cleanEmail ? merged : m))
+      : [...list, merged];
+    saveStaticMembers(nextList);
+    return merged;
+  }
+
+  if (localExisting) {
+    if (OWNER_GOOGLE_EMAILS.has(cleanEmail) && localExisting.role !== "admin") {
+      localExisting.role = "admin";
+      localExisting.status = "active";
+    }
+    localExisting.lastActive = `Google ID · ${new Date().toLocaleTimeString("vi-VN", {
       hour: "2-digit",
       minute: "2-digit",
     })}`;
     saveStaticMembers(list);
-    return existing;
+    return localExisting;
   }
-  const role: UserRole = cleanEmail === INITIAL_OWNER_GOOGLE_EMAIL ? "admin" : "viewer";
+  // Every new Google user owns their own isolated personal workspace -> admin by default
+  // (Pre-provisioned team members already exist in `list` and keep their assigned role)
+  const role: UserRole = "admin";
   const rec: StaticMemberRecord = {
     id: `g-${Date.now()}`,
     displayName: (displayName || cleanEmail.split("@")[0] || "Google Member").slice(0, 80),
@@ -445,7 +547,7 @@ export async function resolveGoogleUserAccount(
     role,
     status: "active",
     twoFactorEnabled: true,
-    assignedPages: role === "admin" ? 5 : 1,
+    assignedPages: 5,
     lastActive: "Vừa đăng nhập Google ID",
     createdAt: new Date().toISOString().slice(0, 10),
   };
@@ -454,11 +556,26 @@ export async function resolveGoogleUserAccount(
 }
 
 export async function fetchManagedMembers(): Promise<TeamMember[]> {
+  const localList = loadStaticMembers();
   const srv = await tryServerJson("/api/auth/members", { method: "GET" });
-  if (srv?.ok && Array.isArray(srv.data.members)) {
-    return srv.data.members as TeamMember[];
+  if (srv?.ok && Array.isArray(srv.data.members) && srv.data.members.length > 0) {
+    // Local/cloud-hydrated persistent records are authoritative over ephemeral serverless RAM
+    // so Vercel redeploys/cold-starts NEVER revert roles or delete created users.
+    const serverMembers = srv.data.members as TeamMember[];
+    const mergedMap = new Map<string, TeamMember>();
+    for (const loc of localList) {
+      const key = (loc.email || loc.id).toLowerCase();
+      mergedMap.set(key, toPublicTeamMember(loc));
+    }
+    for (const m of serverMembers) {
+      const key = (m.email || m.id).toLowerCase();
+      if (!mergedMap.has(key)) {
+        mergedMap.set(key, m);
+      }
+    }
+    return Array.from(mergedMap.values());
   }
-  return loadStaticMembers().map(toPublicTeamMember);
+  return localList.map(toPublicTeamMember);
 }
 
 export async function adminCreateManagedMember(payload: {
@@ -469,14 +586,15 @@ export async function adminCreateManagedMember(payload: {
   role: UserRole;
   password?: string;
   assignedPages?: number;
+  customSections?: NavSection[];
 }): Promise<{ ok: true; members: TeamMember[] } | { ok: false; error: string }> {
   const srv = await tryServerJson("/api/auth/members", {
     method: "POST",
     body: JSON.stringify(payload),
   });
-  if (srv) {
-    if (!srv.ok) return { ok: false, error: String(srv.data.error || "Không thể tạo thành viên.") };
-    return { ok: true, members: (srv.data.members as TeamMember[]) || [] };
+  // If server responded with explicit validation error (400), surface it; if 403/500 (e.g. Vercel serverless cold-start), continue to local durable store
+  if (srv && srv.status === 400 && !srv.ok) {
+    return { ok: false, error: String(srv.data.error || "Không thể tạo thành viên.") };
   }
 
   const list = loadStaticMembers();
@@ -503,8 +621,9 @@ export async function adminCreateManagedMember(payload: {
     passwordHashHex = h.hashHex;
   }
 
+  const serverCreated = srv?.ok ? (srv.data.member as TeamMember | undefined) : undefined;
   const rec: StaticMemberRecord = {
-    id: `mem-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+    id: serverCreated?.id || `mem-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
     displayName: payload.displayName.trim().slice(0, 80),
     username: username || `mem${Date.now().toString().slice(-4)}`,
     email,
@@ -513,6 +632,10 @@ export async function adminCreateManagedMember(payload: {
     status: "active",
     twoFactorEnabled: payload.authType === "google",
     assignedPages: Math.max(0, Math.min(20, Number(payload.assignedPages) || 1)),
+    customSections:
+      Array.isArray(payload.customSections) && payload.customSections.length > 0
+        ? payload.customSections
+        : undefined,
     passwordSaltHex,
     passwordHashHex,
     lastActive: payload.authType === "google" ? "Chờ đăng nhập Google ID" : "Tài khoản mới tạo",
@@ -526,9 +649,11 @@ export async function adminCreateManagedMember(payload: {
 export async function adminUpdateManagedMember(
   id: string,
   patch: {
+    displayName?: string;
     role?: UserRole;
     status?: "active" | "suspended";
     assignedPages?: number;
+    customSections?: NavSection[] | null;
     newPassword?: string;
   },
 ): Promise<{ ok: true; members: TeamMember[] } | { ok: false; error: string }> {
@@ -536,14 +661,18 @@ export async function adminUpdateManagedMember(
     method: "PATCH",
     body: JSON.stringify(patch),
   });
-  if (srv) {
-    if (!srv.ok) return { ok: false, error: String(srv.data.error || "Không thể cập nhật.") };
-    return { ok: true, members: (srv.data.members as TeamMember[]) || [] };
+  if (srv && srv.status === 400 && !srv.ok) {
+    return { ok: false, error: String(srv.data.error || "Không thể cập nhật.") };
   }
 
   const list = loadStaticMembers();
   const target = list.find((m) => m.id === id);
-  if (!target) return { ok: false, error: "Không tìm thấy thành viên." };
+  if (!target) {
+    if (srv?.ok && Array.isArray(srv.data.members)) {
+      return { ok: true, members: srv.data.members as TeamMember[] };
+    }
+    return { ok: false, error: "Không tìm thấy thành viên." };
+  }
   const activeAdmins = list.filter((m) => m.role === "admin" && m.status === "active");
   if (
     target.role === "admin" &&
@@ -553,9 +682,17 @@ export async function adminUpdateManagedMember(
     return { ok: false, error: "Không thể hạ quyền hoặc khóa Quản trị viên duy nhất." };
   }
 
+  if (typeof patch.displayName === "string" && patch.displayName.trim().length >= 2) {
+    target.displayName = patch.displayName.trim().slice(0, 80);
+  }
   if (patch.role) target.role = patch.role;
   if (patch.status) target.status = patch.status;
   if (typeof patch.assignedPages === "number") target.assignedPages = patch.assignedPages;
+  if (patch.customSections === null) {
+    target.customSections = undefined;
+  } else if (Array.isArray(patch.customSections)) {
+    target.customSections = patch.customSections;
+  }
   if (patch.newPassword) {
     if (patch.newPassword.length < 8) {
       return { ok: false, error: "Mật khẩu mới tối thiểu 8 ký tự." };
@@ -574,14 +711,18 @@ export async function adminDeleteManagedMember(
   const srv = await tryServerJson(`/api/auth/members/${encodeURIComponent(id)}`, {
     method: "DELETE",
   });
-  if (srv) {
-    if (!srv.ok) return { ok: false, error: String(srv.data.error || "Không thể xóa thành viên.") };
-    return { ok: true, members: (srv.data.members as TeamMember[]) || [] };
+  if (srv && srv.status === 400 && !srv.ok) {
+    return { ok: false, error: String(srv.data.error || "Không thể xóa thành viên.") };
   }
 
   const list = loadStaticMembers();
   const target = list.find((m) => m.id === id);
-  if (!target) return { ok: false, error: "Không tìm thấy thành viên." };
+  if (!target) {
+    if (srv?.ok && Array.isArray(srv.data.members)) {
+      return { ok: true, members: srv.data.members as TeamMember[] };
+    }
+    return { ok: false, error: "Không tìm thấy thành viên." };
+  }
   const activeAdmins = list.filter((m) => m.role === "admin" && m.status === "active");
   if (target.role === "admin" && activeAdmins.length <= 1) {
     return { ok: false, error: "Không thể xóa Quản trị viên duy nhất." };
@@ -589,4 +730,69 @@ export async function adminDeleteManagedMember(
   const next = list.filter((m) => m.id !== id);
   saveStaticMembers(next);
   return { ok: true, members: next.map(toPublicTeamMember) };
+}
+
+export function generateStrongPassword(length = 12): string {
+  const upper = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+  const lower = "abcdefghijkmnopqrstuvwxyz";
+  const digits = "23456789";
+  const symbols = "@#$%&*!";
+  const all = upper + lower + digits + symbols;
+  const pick = (pool: string) => pool[Math.floor(Math.random() * pool.length)];
+  const chars = [pick(upper), pick(lower), pick(digits), pick(symbols)];
+  while (chars.length < Math.max(10, length)) {
+    chars.push(pick(all));
+  }
+  for (let i = chars.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+  return chars.join("");
+}
+
+/**
+ * Issues or resets a password credential by email (used by Admin both in Users & RBAC and Trial Approvals).
+ * If the user doesn't exist in RBAC members yet (e.g., fresh Google signup), creates a linked member record automatically.
+ */
+export async function adminIssueOrResetPasswordByEmail(payload: {
+  email: string;
+  displayName?: string;
+  newPassword: string;
+  role?: UserRole;
+}): Promise<{ ok: true; members: TeamMember[]; member: TeamMember } | { ok: false; error: string }> {
+  const cleanEmail = payload.email.trim().toLowerCase();
+  if (!cleanEmail.includes("@")) {
+    return { ok: false, error: "Email tài khoản không hợp lệ." };
+  }
+  if (!payload.newPassword || payload.newPassword.length < 8) {
+    return { ok: false, error: "Mật khẩu mới cần tối thiểu 8 ký tự." };
+  }
+
+  const list = loadStaticMembers();
+  const existing = list.find((m) => m.email.toLowerCase() === cleanEmail);
+  if (existing) {
+    const res = await adminUpdateManagedMember(existing.id, {
+      newPassword: payload.newPassword,
+    });
+    if (!res.ok) return res;
+    const updatedMember =
+      res.members.find((m) => m.id === existing.id) || toPublicTeamMember(existing);
+    return { ok: true, members: res.members, member: updatedMember };
+  }
+
+  const usernameBase = cleanEmail.split("@")[0].replace(/[^a-z0-9._-]/g, "").slice(0, 32) || "user";
+  const created = await adminCreateManagedMember({
+    displayName: (payload.displayName || usernameBase).trim().slice(0, 80),
+    username: usernameBase,
+    email: cleanEmail,
+    authType: "member",
+    role: payload.role || "manager",
+    password: payload.newPassword,
+    assignedPages: 3,
+  });
+  if (!created.ok) return created;
+  const createdMember =
+    created.members.find((m) => (m.email || "").toLowerCase() === cleanEmail) ||
+    created.members[created.members.length - 1];
+  return { ok: true, members: created.members, member: createdMember };
 }

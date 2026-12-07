@@ -1818,8 +1818,8 @@ app.post("/api/auth/google-role", (req, res) => {
     res.status(400).json({ error: "Thiếu email Google ID hợp lệ." });
     return;
   }
-  const member = resolveGoogleEmailProfile(email, displayName);
-  res.json({ member });
+  const { member, token } = resolveGoogleEmailProfile(email, displayName);
+  res.json({ member, token });
 });
 
 app.get("/api/auth/members", (req, res) => {
@@ -1845,6 +1845,7 @@ app.post("/api/auth/members", (req, res) => {
     role: MemberRole;
     password?: string;
     assignedPages?: number;
+    customSections?: string[];
   };
   const created = adminCreateMember(body);
   if (!created.ok) {
