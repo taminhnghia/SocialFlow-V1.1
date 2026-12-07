@@ -452,6 +452,154 @@ export function exportRoiReport(
   doc.save(`SocialFlow-BaoCao-ROI-${dateStamp}.pdf`);
 }
 
+export interface SaaSCustomerExportRow {
+  customerName: string;
+  phone: string;
+  brand: string;
+  planName: string;
+  cycle: "monthly" | "annual";
+  amountVnd: number;
+  statusLabel: string;
+  licenseKey: string;
+  memo: string;
+  expiresAt: string;
+  domain?: string;
+}
+
+export function exportSaaSCustomersReport(
+  format: "word" | "excel" | "pdf",
+  rows: SaaSCustomerExportRow[],
+  summary: {
+    totalCustomers: number;
+    activeCount: number;
+    pendingCount: number;
+    mrrVnd: number;
+    totalCollectedVnd: number;
+  },
+) {
+  const dateStamp = new Date().toISOString().slice(0, 10);
+
+  if (format === "excel") {
+    const wb = XLSX.utils.book_new();
+    const kpiRows = [
+      { "Chỉ số kinh doanh SaaS": "Ngày xuất báo cáo", "Giá trị": dateStamp },
+      { "Chỉ số kinh doanh SaaS": "Tổng khách hàng phần mềm", "Giá trị": summary.totalCustomers },
+      { "Chỉ số kinh doanh SaaS": "Đang hoạt động (Active)", "Giá trị": summary.activeCount },
+      { "Chỉ số kinh doanh SaaS": "Chờ duyệt chuyển khoản VietQR", "Giá trị": summary.pendingCount },
+      { "Chỉ số kinh doanh SaaS": "Doanh thu định kỳ tháng (MRR - VND)", "Giá trị": summary.mrrVnd },
+      { "Chỉ số kinh doanh SaaS": "Tổng doanh thu đã ghi nhận (VND)", "Giá trị": summary.totalCollectedVnd },
+    ];
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(kpiRows), "TongHop_SaaS");
+
+    const listRows = rows.map((r, i) => ({
+      STT: i + 1,
+      "Khách hàng": r.customerName,
+      "SĐT / Zalo": r.phone,
+      "Thương hiệu / Cửa hàng": r.brand,
+      "Gói phần mềm": r.planName,
+      "Chu kỳ": r.cycle === "annual" ? "Năm (-20%)" : "Tháng",
+      "Giá trị đơn (VND)": r.amountVnd,
+      "Trạng thái": r.statusLabel,
+      "Mã bản quyền (License)": r.licenseKey || "Chưa cấp",
+      "Mã đối soát VietQR": r.memo,
+      "Hạn sử dụng": r.expiresAt,
+      "Tên miền riêng": r.domain || "",
+    }));
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(listRows), "KhachHang_SaaS");
+    XLSX.writeFile(wb, `SocialFlow-KhachHang-SaaS-${dateStamp}.xlsx`);
+    return;
+  }
+
+  if (format === "word") {
+    const tableRows = rows
+      .map(
+        (r, i) => `<tr>
+          <td>${i + 1}</td>
+          <td><strong>${escapeHtml(r.customerName)}</strong><br/><span style="color:#64748b;font-size:9pt;">${escapeHtml(r.brand)}</span></td>
+          <td>${escapeHtml(r.phone)}</td>
+          <td><strong>${escapeHtml(r.planName)}</strong> (${r.cycle === "annual" ? "Năm" : "Tháng"})</td>
+          <td class="num">${r.amountVnd.toLocaleString("vi-VN")} đ</td>
+          <td>${escapeHtml(r.statusLabel)}</td>
+          <td><code>${escapeHtml(r.licenseKey || "Chờ kích hoạt")}</code></td>
+          <td>${escapeHtml(r.expiresAt)}</td>
+        </tr>`,
+      )
+      .join("");
+
+    const bodyHtml = `
+      <h1>BÁO CÁO QUẢN LÝ KHÁCH HÀNG &amp; BẢN QUYỀN PHẦN MỀM SOCIALFLOW</h1>
+      <div class="meta">Ngày xuất: <strong>${escapeHtml(new Date().toLocaleString("vi-VN"))}</strong> &nbsp;|&nbsp; Tổng khách hàng: <strong>${summary.totalCustomers}</strong></div>
+      <h2>1. Tổng hợp Doanh thu SaaS</h2>
+      <table>
+        <tr>
+          <td class="kpi-box"><div class="kpi-label">Doanh thu định kỳ / tháng (MRR)</div><div class="kpi-val">${summary.mrrVnd.toLocaleString("vi-VN")} đ</div></td>
+          <td class="kpi-box"><div class="kpi-label">Tổng doanh thu ghi nhận</div><div class="kpi-val">${summary.totalCollectedVnd.toLocaleString("vi-VN")} đ</div></td>
+          <td class="kpi-box"><div class="kpi-label">Đang hoạt động / Chờ VietQR</div><div class="kpi-val">${summary.activeCount} / ${summary.pendingCount}</div></td>
+        </tr>
+      </table>
+      <h2>2. Danh sách Khách hàng &amp; Mã Bản Quyền</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Khách hàng &amp; Thương hiệu</th>
+            <th>SĐT / Zalo</th>
+            <th>Gói &amp; Chu kỳ</th>
+            <th class="num">Giá trị</th>
+            <th>Trạng thái</th>
+            <th>License Key</th>
+            <th>Hết hạn</th>
+          </tr>
+        </thead>
+        <tbody>${tableRows || '<tr><td colspan="8">Chưa có khách hàng SaaS.</td></tr>'}</tbody>
+      </table>
+    `;
+    downloadWordHtmlDocument(
+      `SocialFlow-KhachHang-SaaS-${dateStamp}.doc`,
+      "Danh sách Khách hàng SaaS SocialFlow",
+      bodyHtml,
+    );
+    return;
+  }
+
+  // PDF Export
+  const doc = new jsPDF({ unit: "pt", format: "a4" });
+  let y = 48;
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(16);
+  doc.text("SOCIALFLOW - SAAS CUSTOMERS & LICENSES REPORT", 40, y);
+  y += 20;
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9.5);
+  doc.setTextColor(80, 90, 105);
+  doc.text(
+    `Date: ${dateStamp} | Total: ${summary.totalCustomers} | Active: ${summary.activeCount} | Pending VietQR: ${summary.pendingCount} | MRR: ${summary.mrrVnd.toLocaleString("en-US")} VND`,
+    40,
+    y,
+  );
+  y += 24;
+  doc.setTextColor(15, 23, 42);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(10.5);
+  doc.text("Customer Subscriptions & License Directory", 40, y);
+  y += 18;
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9);
+
+  rows.forEach((r, idx) => {
+    const line = `${idx + 1}. ${removeVietnameseDiacriticsForPdf(r.customerName)} (${removeVietnameseDiacriticsForPdf(r.brand)}) | ${r.phone} | ${r.planName} (${r.cycle}) | ${r.amountVnd.toLocaleString("en-US")} VND | ${removeVietnameseDiacriticsForPdf(r.statusLabel)} | Key: ${r.licenseKey || "Pending"} | Exp: ${r.expiresAt}`;
+    const wrapped = doc.splitTextToSize(line, 510);
+    doc.text(wrapped, 42, y);
+    y += wrapped.length * 13 + 5;
+    if (y > 760) {
+      doc.addPage();
+      y = 48;
+    }
+  });
+
+  doc.save(`SocialFlow-KhachHang-SaaS-${dateStamp}.pdf`);
+}
+
 export function downloadPhoneImportTemplate() {
   const wb = XLSX.utils.book_new();
   const sampleRows = [

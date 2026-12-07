@@ -30,9 +30,13 @@ import {
   ROLE_META,
   type AuthenticatedAccount,
 } from "../utils/rbacAuth";
+import { SaaSCustomerManagerPanel } from "./SaaSCustomerManagerPanel";
 
 interface AdminCmsViewProps {
   lang: Language;
+  initialTab?: string;
+  ownerNamespace?: string;
+  isDemoMode?: boolean;
   currentRole: UserRole;
   activeAccount?: AuthenticatedAccount | null;
   team: TeamMember[];
@@ -50,6 +54,9 @@ const ALL_ROLES: UserRole[] = ["admin", "manager", "editor", "roaster", "viewer"
 
 export function AdminCmsView({
   lang,
+  initialTab,
+  ownerNamespace = "demo",
+  isDemoMode = true,
   currentRole,
   activeAccount,
   team,
@@ -63,7 +70,29 @@ export function AdminCmsView({
   onNotify,
 }: AdminCmsViewProps) {
   const t = TRANSLATIONS[lang].cms;
-  const [activeTab, setActiveTab] = useState<"team" | "approval" | "audit" | "feedback">("team");
+  const [activeTab, setActiveTab] = useState<
+    "saas-customers" | "team" | "approval" | "audit" | "feedback"
+  >(() =>
+    initialTab === "team" ||
+    initialTab === "approval" ||
+    initialTab === "audit" ||
+    initialTab === "feedback" ||
+    initialTab === "saas-customers"
+      ? initialTab
+      : "saas-customers",
+  );
+
+  useEffect(() => {
+    if (
+      initialTab === "team" ||
+      initialTab === "approval" ||
+      initialTab === "audit" ||
+      initialTab === "feedback" ||
+      initialTab === "saas-customers"
+    ) {
+      setActiveTab(initialTab);
+    }
+  }, [initialTab]);
   const [feedbackText, setFeedbackText] = useState("");
   const [feedbackSent, setFeedbackSent] = useState(false);
 
@@ -242,8 +271,9 @@ export function AdminCmsView({
           <p className="mt-1 text-sm text-slate-600">{t.subtitle}</p>
         </div>
 
-        <div className="inline-flex items-center p-1 bg-slate-100 rounded-lg self-start overflow-x-auto max-w-full">
+        <div className="inline-flex items-center p-1 bg-slate-100 rounded-lg self-start overflow-x-auto max-w-full no-scrollbar">
           {[
+            { id: "saas-customers", label: lang === "vi" ? "Khách hàng SaaS" : "SaaS Customers" },
             { id: "team", label: `${t.teamTab} (${managedMembers.length})` },
             { id: "approval", label: `${t.approvalTab} (${pendingPosts.length})` },
             { id: "audit", label: t.auditTab },
@@ -833,6 +863,16 @@ export function AdminCmsView({
             </button>
           </div>
         </form>
+      )}
+      {/* TAB: SaaS Customers, Licenses & Partners */}
+      {activeTab === "saas-customers" && (
+        <SaaSCustomerManagerPanel
+          key={ownerNamespace}
+          lang={lang}
+          ownerNamespace={ownerNamespace}
+          isDemoMode={isDemoMode}
+          onNotify={onNotify}
+        />
       )}
     </div>
   );

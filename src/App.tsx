@@ -119,6 +119,11 @@ const SaaSLandingView = lazy(() =>
     default: m.SaaSLandingView,
   })),
 );
+const LegalDocsView = lazy(() =>
+  import("./components/LegalDocsView").then((m) => ({
+    default: m.LegalDocsView,
+  })),
+);
 
 // Hover-triggered chunk prefetch map so switching tabs feels 0ms instant
 const PREFETCH_LOADERS: Record<NavSection, () => Promise<unknown>> = {
@@ -161,7 +166,7 @@ import {
   db,
   handleFirestoreError,
   OperationType,
-  signInWithGoogleWorkspace,
+  signInWithGoogle,
 } from "./firebase";
 import { TRANSLATIONS } from "./i18n/translations";
 import {
@@ -236,15 +241,42 @@ const VALID_POST_STATUSES = new Set(["draft", "pending_approval", "scheduled", "
 const VALID_FRIEND_STATUSES = new Set(["discovered", "requested", "connected", "nurturing"]);
 const VALID_PAGE_STATUSES = new Set(["active", "warmup", "paused"]);
 
-function loadLocal<T>(field: string, fallback: T): T {
+const DEMO_STORAGE_KEY = "socialflow_workspace_demo_v1";
+
+function getWorkspaceStorageKey(namespace: string): string {
+  return namespace === "demo"
+    ? DEMO_STORAGE_KEY
+    : `socialflow_workspace_acct_${sanitizeId(namespace)}`;
+}
+
+function readWorkspaceStore(namespace: string): Record<string, unknown> | null {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return fallback;
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    return (parsed[field] as T) ?? fallback;
+    const key = getWorkspaceStorageKey(namespace);
+    const raw =
+      localStorage.getItem(key) ??
+      (namespace === "demo" ? localStorage.getItem(STORAGE_KEY) : null);
+    if (!raw) return null;
+    return JSON.parse(raw) as Record<string, unknown>;
   } catch {
-    return fallback;
+    return null;
   }
+}
+
+function loadLocal<T>(field: string, fallback: T, namespace = "demo"): T {
+  const parsed = readWorkspaceStore(namespace);
+  if (!parsed) return fallback;
+  return (parsed[field] as T) ?? fallback;
+}
+
+function createBlankAccountPersona(displayName: string, email?: string | null): PersonaProfile {
+  return {
+    name: displayName || "Tài khoản SocialFlow",
+    roleTitle: email ? `Không gian làm việc · ${email}` : "Chủ sở hữu hệ thống SocialFlow",
+    tone: "Chuyên nghiệp, rõ ràng, tự nhiên và đúng bản sắc thương hiệu riêng.",
+    writingPrinciples:
+      "Tập trung vào giá trị thực tế cho khách hàng mục tiêu, mở đầu ngắn gọn và kết bài bằng lời kêu gọi hành động rõ ràng.",
+    memoryNotes: [],
+  };
 }
 
 export default function App() {
@@ -257,6 +289,7 @@ export default function App() {
   const [schedulerInitialTab, setSchedulerInitialTab] = useState<string | undefined>(undefined);
   const [crmInitialTab, setCrmInitialTab] = useState<string | undefined>(undefined);
   const [automationInitialTab, setAutomationInitialTab] = useState<string | undefined>(undefined);
+  const [cmsInitialTab, setCmsInitialTab] = useState<string | undefined>(undefined);
   const [workspaceVersion, setWorkspaceVersion] = useState(0);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [accountModalOpen, setAccountModalOpen] = useState(false);
@@ -292,6 +325,7 @@ export default function App() {
   const syncedFanpageIdsRef = useRef<Set<string>>(new Set());
   const syncedPostIdsRef = useRef<Set<string>>(new Set());
   const syncedContactIdsRef = useRef<Set<string>>(new Set());
+  const loadedNamespaceRef = useRef<string>("demo");
 
   useEffect(() => {
     if (typeof document === "undefined") return;
@@ -412,6 +446,13 @@ export default function App() {
     if (params.get("app") === "1" || params.get("login") === "1") return false;
     return true;
   });
+  const [legalDocMode, setLegalDocMode] = useState<"privacy" | "terms" | null>(() => {
+    if (typeof window === "undefined") return null;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("privacy") === "1") return "privacy";
+    if (params.get("terms") === "1") return "terms";
+    return null;
+  });
 
   // Auth & Cloud Sync State
   const [user, setUser] = useState<User | null>(null);
@@ -479,15 +520,75 @@ export default function App() {
   const [runningScenarioId, setRunningScenarioId] = useState<string | null>(null);
 
   const t = TRANSLATIONS[lang];
+  const isRealSignedInAccount = Boolean(user || activeAccount);
+  const workspaceNamespace = user
+    ? `google_${user.uid}`
+    : activeAccount
+      ? `member_${activeAccount.id}`
+      : "demo";
   const ownerId = user?.uid || activeAccount?.id || "local-demo";
   const currentRole: UserRole = activeAccount?.role ?? "admin";
 
-  // Debounced localStorage persistence (450ms) so rapid typing/clicks stay 60fps smooth
+  // Switch workspace cleanly whenever active account changes (Google Account vs Member vs Demo)
   useEffect(() => {
+    if (loadedNamespaceRef.current === workspaceNamespace) return;
+
+    const stored = readWorkspaceStore(workspaceNamespace);
+    if (workspaceNamespace === "demo") {
+      setFanpages((stored?.fanpages as FanpageAccount[]) ?? INITIAL_FANPAGES);
+      setPosts((stored?.posts as ScheduledPost[]) ?? INITIAL_POSTS);
+      setContacts((stored?.contacts as ContactLead[]) ?? INITIAL_CONTACTS);
+      setBackups((stored?.backups as CloudBackupSnapshot[]) ?? INITIAL_BACKUPS);
+      setPersona((stored?.persona as PersonaProfile) ?? INITIAL_PERSONA);
+      setAntiBan((stored?.antiBan as AntiBanConfig) ?? INITIAL_ANTI_BAN);
+      setAuditLogs((stored?.auditLogs as CmsAuditLog[]) ?? INITIAL_AUDIT_LOGS);
+      setScenarios((stored?.scenarios as AutomationScenario[]) ?? INITIAL_SCENARIOS);
+      setExecutionLogs((stored?.executionLogs as ExecutionLogEntry[]) ?? []);
+      setAlerts(INITIAL_ALERTS);
+    } else {
+      const accountName = user?.displayName || activeAccount?.displayName || "Tài khoản của bạn";
+      const accountEmail = user?.email || activeAccount?.email || null;
+      setFanpages((stored?.fanpages as FanpageAccount[]) ?? []);
+      setPosts((stored?.posts as ScheduledPost[]) ?? []);
+      setContacts((stored?.contacts as ContactLead[]) ?? []);
+      setBackups((stored?.backups as CloudBackupSnapshot[]) ?? []);
+      setPersona(
+        (stored?.persona as PersonaProfile) ??
+          createBlankAccountPersona(accountName, accountEmail),
+      );
+      setAntiBan((stored?.antiBan as AntiBanConfig) ?? INITIAL_ANTI_BAN);
+      setAuditLogs((stored?.auditLogs as CmsAuditLog[]) ?? []);
+      setScenarios((stored?.scenarios as AutomationScenario[]) ?? []);
+      setExecutionLogs((stored?.executionLogs as ExecutionLogEntry[]) ?? []);
+      setAlerts([
+        {
+          id: `al-acct-${Date.now()}`,
+          title:
+            lang === "vi"
+              ? `Không gian riêng: ${accountName}`
+              : `Private Workspace: ${accountName}`,
+          message:
+            lang === "vi"
+              ? "Dữ liệu tài khoản này hoàn toàn tách biệt với bản Demo và đồng bộ riêng theo tài khoản của bạn."
+              : "This workspace is strictly isolated to your signed-in account.",
+          severity: "info",
+          time: lang === "vi" ? "Vừa xong" : "Just now",
+          read: false,
+        },
+      ]);
+    }
+    loadedNamespaceRef.current = workspaceNamespace;
+    setWorkspaceVersion((v) => v + 1);
+  }, [workspaceNamespace, user, activeAccount, lang]);
+
+  // Debounced per-account localStorage persistence (450ms) — strictly isolated per namespace
+  useEffect(() => {
+    if (loadedNamespaceRef.current !== workspaceNamespace) return;
+    const targetKey = getWorkspaceStorageKey(workspaceNamespace);
     const handle = window.setTimeout(() => {
       try {
         localStorage.setItem(
-          STORAGE_KEY,
+          targetKey,
           JSON.stringify({
             lang,
             fanpages,
@@ -510,6 +611,7 @@ export default function App() {
     }, 450);
     return () => window.clearTimeout(handle);
   }, [
+    workspaceNamespace,
     lang,
     fanpages,
     posts,
@@ -776,13 +878,11 @@ export default function App() {
         fanpagesQuery,
         (snap) => {
           syncedFanpageIdsRef.current = new Set(snap.docs.map((d) => d.id));
-          if (!snap.empty) {
-            const loaded = snap.docs.map((d) => ({
-              id: d.id,
-              ...(d.data() as Omit<FanpageAccount, "id">),
-            }));
-            setFanpages(loaded);
-          }
+          const loaded = snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<FanpageAccount, "id">),
+          }));
+          setFanpages(loaded);
         },
         (error) => handleFirestoreError(error, OperationType.LIST, "fanpages"),
       ),
@@ -794,13 +894,11 @@ export default function App() {
         postsQuery,
         (snap) => {
           syncedPostIdsRef.current = new Set(snap.docs.map((d) => d.id));
-          if (!snap.empty) {
-            const loaded = snap.docs.map((d) => ({
-              id: d.id,
-              ...(d.data() as Omit<ScheduledPost, "id">),
-            }));
-            setPosts(loaded);
-          }
+          const loaded = snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<ScheduledPost, "id">),
+          }));
+          setPosts(loaded);
         },
         (error) => handleFirestoreError(error, OperationType.LIST, "scheduledPosts"),
       ),
@@ -812,13 +910,11 @@ export default function App() {
         contactsQuery,
         (snap) => {
           syncedContactIdsRef.current = new Set(snap.docs.map((d) => d.id));
-          if (!snap.empty) {
-            const loaded = snap.docs.map((d) => ({
-              id: d.id,
-              ...(d.data() as Omit<ContactLead, "id">),
-            }));
-            setContacts(loaded);
-          }
+          const loaded = snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<ContactLead, "id">),
+          }));
+          setContacts(loaded);
         },
         (error) => handleFirestoreError(error, OperationType.LIST, "contacts"),
       ),
@@ -855,12 +951,12 @@ export default function App() {
   const handleGoogleSignIn = async () => {
     setAuthError(null);
     try {
-      await signInWithGoogleWorkspace();
+      await signInWithGoogle();
       pushSystemAlert(
-        lang === "vi" ? "Kết nối đám mây thành công" : "Cloud Sync Connected",
+        lang === "vi" ? "Đăng nhập Google ID thành công" : "Google ID Connected",
         lang === "vi"
-          ? "Tài khoản Google đã xác thực với Firebase Firestore và sẵn sàng đồng bộ Google Sheets."
-          : "Google account authenticated with Firebase Firestore and Google Sheets.",
+          ? "Tài khoản Google đã xác thực với Firebase Firestore thành công."
+          : "Google account authenticated with Firebase Firestore.",
         "success",
       );
     } catch (err) {
@@ -1615,6 +1711,7 @@ export default function App() {
     if (section === "scheduler") setSchedulerInitialTab(subTab);
     if (section === "network-crm") setCrmInitialTab(subTab);
     if (section === "automation") setAutomationInitialTab(subTab);
+    if (section === "admin-cms") setCmsInitialTab(subTab);
     setActiveNav(section);
   };
 
@@ -1795,6 +1892,28 @@ export default function App() {
     );
   }
 
+  // Public Privacy Policy (?privacy=1) & Terms of Service (?terms=1) for Google OAuth Branding
+  if (legalDocMode) {
+    return (
+      <Suspense fallback={lazyFallback}>
+        <LegalDocsView
+          mode={legalDocMode}
+          lang={lang}
+          onSwitchMode={setLegalDocMode}
+          onBack={() => {
+            setLegalDocMode(null);
+            if (typeof window !== "undefined") {
+              const url = new URL(window.location.href);
+              url.searchParams.delete("privacy");
+              url.searchParams.delete("terms");
+              window.history.replaceState({}, "", url.pathname + url.search);
+            }
+          }}
+        />
+      </Suspense>
+    );
+  }
+
   // Full-screen SaaS Commercial Landing Page & Login Gate
   // (Public QR customer portals above remain directly accessible without login)
   const isAuthenticatedGatePassed = Boolean(user || activeAccount || demoUnlocked);
@@ -1951,21 +2070,30 @@ export default function App() {
           ))}
         </nav>
 
-        {/* Sidebar Footer: SaaS Sales Page, PWA Install, Engine Mode, Account, Language & Offline Switch */}
-        <div className="p-3 border-t border-slate-200 space-y-2.5">
-          <button
-            type="button"
-            onClick={() => setLandingOverlayOpen(true)}
-            className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-medium text-slate-700 transition-colors"
-          >
-            <span className="inline-flex items-center gap-1.5 truncate">
+        {/* Sidebar Footer: SaaS Sales & Customer Manager, PWA Install, Engine Mode, Account */}
+        <div className="p-3 border-t border-slate-200 space-y-2">
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => setLandingOverlayOpen(true)}
+              className="flex items-center justify-center gap-1.5 px-2 py-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold text-slate-700 transition-colors whitespace-nowrap"
+            >
               <Store className="w-3.5 h-3.5 text-blue-600 shrink-0" />
               <span className="truncate">
-                {lang === "vi" ? "Trang bán hàng SaaS" : "SaaS Sales Page"}
+                {lang === "vi" ? "Trang bán SaaS" : "Sales Page"}
               </span>
-            </span>
-            <span className="text-[10px] font-mono text-slate-400 shrink-0">?landing=1</span>
-          </button>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleDeepJump("admin-cms", "saas-customers")}
+              className="flex items-center justify-center gap-1.5 px-2 py-2 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-[11px] font-semibold text-blue-800 transition-colors whitespace-nowrap"
+            >
+              <Users className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+              <span className="truncate">
+                {lang === "vi" ? "Khách SaaS" : "SaaS CRM"}
+              </span>
+            </button>
+          </div>
           <PWAInstallButton lang={lang} />
           <button
             type="button"
@@ -2205,14 +2333,21 @@ export default function App() {
                   setMobileMenuOpen(false);
                   setLandingOverlayOpen(true);
                 }}
-                className="col-span-2 min-h-[44px] px-3 text-xs font-semibold text-blue-800 bg-blue-50 border border-blue-200 rounded-xl inline-flex items-center justify-center gap-1.5"
+                className="min-h-[44px] px-3 text-xs font-semibold text-blue-800 bg-blue-50 border border-blue-200 rounded-xl inline-flex items-center justify-center gap-1.5"
               >
-                <Sparkles className="w-4 h-4" />
-                <span>
-                  {lang === "vi"
-                    ? "Mở Trang Bán Hàng SaaS & Bảng Giá (?landing=1)"
-                    : "Open SaaS Sales & Pricing Page"}
-                </span>
+                <Sparkles className="w-4 h-4 shrink-0" />
+                <span className="truncate">{lang === "vi" ? "Trang bán SaaS" : "SaaS Page"}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  handleDeepJump("admin-cms", "saas-customers");
+                }}
+                className="min-h-[44px] px-3 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl inline-flex items-center justify-center gap-1.5"
+              >
+                <Users className="w-4 h-4 shrink-0" />
+                <span className="truncate">{lang === "vi" ? "Khách mua SaaS" : "SaaS Clients"}</span>
               </button>
               <button
                 type="button"
@@ -2427,6 +2562,23 @@ export default function App() {
           </div>
         )}
 
+        {!isRealSignedInAccount && (
+          <div className="mx-4 sm:mx-6 mt-4 px-4 py-2.5 text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl flex flex-wrap items-center justify-between gap-2">
+            <span>
+              {lang === "vi"
+                ? "Đang xem Bản Dùng Thử Nội Bộ (dữ liệu mẫu Demo) — Đăng nhập Google ID để lưu dữ liệu riêng theo tài khoản của bạn."
+                : "Demo preview mode (sample data) — Sign in with Google ID for your private account workspace."}
+            </span>
+            <button
+              type="button"
+              onClick={() => setAccountModalOpen(true)}
+              className="px-3 py-1.5 font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg whitespace-nowrap shrink-0"
+            >
+              {lang === "vi" ? "Đăng nhập Google ID" : "Sign in with Google"}
+            </button>
+          </div>
+        )}
+
         <main className="flex-1 px-4 py-5 sm:p-6 lg:p-7 max-w-[1360px] w-full mx-auto pb-28 lg:pb-16">
           <Suspense fallback={lazyFallback}>
             {activeNav === "overview" && (
@@ -2571,6 +2723,9 @@ export default function App() {
             {activeNav === "admin-cms" && canAccessSection(currentRole, "admin-cms") && (
               <AdminCmsView
                 lang={lang}
+                initialTab={cmsInitialTab}
+                ownerNamespace={workspaceNamespace}
+                isDemoMode={!isRealSignedInAccount}
                 currentRole={currentRole}
                 activeAccount={activeAccount}
                 team={team}

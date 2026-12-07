@@ -18,7 +18,10 @@ const firestoreDatabaseId =
 export const db = getFirestore(app, firestoreDatabaseId);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
-WORKSPACE_SCOPES.forEach((scope) => googleProvider.addScope(scope));
+googleProvider.setCustomParameters({ prompt: "select_account" });
+
+export const googleWorkspaceProvider = new GoogleAuthProvider();
+WORKSPACE_SCOPES.forEach((scope) => googleWorkspaceProvider.addScope(scope));
 
 // Strictly in-memory OAuth access token cache (never persisted to localStorage/sessionStorage)
 let cachedGoogleAccessToken: string | null = null;
@@ -29,11 +32,20 @@ onAuthStateChanged(auth, (firebaseUser) => {
   }
 });
 
+// Standard Google ID login (only basic profile/email — avoids Google sensitive-scope verification block)
+export async function signInWithGoogle(): Promise<{
+  user: User;
+}> {
+  const result = await signInWithPopup(auth, googleProvider);
+  return { user: result.user };
+}
+
+// Explicit Google Sheets sync login (requests sensitive spreadsheets scope only when syncing Sheets)
 export async function signInWithGoogleWorkspace(): Promise<{
   user: User;
   accessToken: string | null;
 }> {
-  const result = await signInWithPopup(auth, googleProvider);
+  const result = await signInWithPopup(auth, googleWorkspaceProvider);
   const credential = GoogleAuthProvider.credentialFromResult(result);
   cachedGoogleAccessToken = credential?.accessToken ?? null;
   return { user: result.user, accessToken: cachedGoogleAccessToken };

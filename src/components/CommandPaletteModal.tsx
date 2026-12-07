@@ -411,6 +411,18 @@ export function CommandPaletteModal({
             },
           ]
         : []),
+      {
+        id: "tool-saas-customers",
+        group: lang === "vi" ? "Kinh doanh SaaS" : "SaaS Storefront",
+        title:
+          lang === "vi"
+            ? "Quản Lý Khách Hàng Mua Phần Mềm, License Key & Đại Lý SaaS"
+            : "SaaS Customers, License Keys & Agency Partners CRM",
+        subtitle: "Duyệt chuyển khoản VietQR, cấp mã bản quyền, gia hạn gói & xuất Word/Excel/PDF",
+        keywords: "khach hang ban phan mem saas license key gia han vietqr dai ly ctv mrr arr",
+        icon: Building2,
+        action: () => go("admin-cms", "saas-customers"),
+      },
       ...(onExportCeoWord
         ? [
             {

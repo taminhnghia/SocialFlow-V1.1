@@ -1285,12 +1285,18 @@ export function SaaSLandingView({
             <span>·</span>
             <span>© {new Date().getFullYear()} SocialFlow SaaS Suite</span>
           </div>
-          <div className="flex items-center gap-5">
+          <div className="flex flex-wrap items-center gap-5">
             <a href="#features" className="hover:text-slate-900">
               {lang === "vi" ? "Tính năng" : "Features"}
             </a>
             <a href="#pricing" className="hover:text-slate-900">
               {lang === "vi" ? "Bảng giá" : "Pricing"}
+            </a>
+            <a href="?privacy=1" className="hover:text-slate-900">
+              {lang === "vi" ? "Bảo mật" : "Privacy"}
+            </a>
+            <a href="?terms=1" className="hover:text-slate-900">
+              {lang === "vi" ? "Điều khoản" : "Terms"}
             </a>
             <button type="button" onClick={onOpenLogin} className="font-semibold text-blue-600 hover:text-blue-700">
               {lang === "vi" ? "Đăng nhập hệ thống" : "Sign In"}
