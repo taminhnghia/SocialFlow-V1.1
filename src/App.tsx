@@ -114,6 +114,11 @@ const WarRoomTvView = lazy(() =>
     default: m.WarRoomTvView,
   })),
 );
+const SaaSLandingView = lazy(() =>
+  import("./components/SaaSLandingView").then((m) => ({
+    default: m.SaaSLandingView,
+  })),
+);
 
 // Hover-triggered chunk prefetch map so switching tabs feels 0ms instant
 const PREFETCH_LOADERS: Record<NavSection, () => Promise<unknown>> = {
@@ -168,6 +173,7 @@ import {
 import {
   exportCeoMonthlyReportExcel,
   exportCeoMonthlyReportPdf,
+  exportCeoMonthlyReportWord,
   loadDailySnapshots,
   saveDailyAutoSnapshot,
 } from "./utils/ceoReportsAndForecast";
@@ -396,6 +402,16 @@ export default function App() {
   });
 
   const [warRoomOpen, setWarRoomOpen] = useState(false);
+  const [unauthView, setUnauthView] = useState<"landing" | "login">(() => {
+    if (typeof window === "undefined") return "landing";
+    return new URLSearchParams(window.location.search).get("login") === "1" ? "login" : "landing";
+  });
+  const [landingOverlayOpen, setLandingOverlayOpen] = useState<boolean>(() => {
+    if (typeof window === "undefined") return true;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("app") === "1" || params.get("login") === "1") return false;
+    return true;
+  });
 
   // Auth & Cloud Sync State
   const [user, setUser] = useState<User | null>(null);
@@ -864,6 +880,8 @@ export default function App() {
     setDemoUnlocked(false);
     setRoasterModeOpen(false);
     setTwoFactorVerified(false);
+    setUnauthView("landing");
+    setLandingOverlayOpen(true);
     try {
       window.sessionStorage.removeItem("socialflow_session_account_v1");
       window.sessionStorage.removeItem("socialflow_demo_unlocked_v1");
@@ -1777,9 +1795,38 @@ export default function App() {
     );
   }
 
-  // Full-screen Login Gate before entering the internal workspace
+  // Full-screen SaaS Commercial Landing Page & Login Gate
   // (Public QR customer portals above remain directly accessible without login)
   const isAuthenticatedGatePassed = Boolean(user || activeAccount || demoUnlocked);
+
+  if (landingOverlayOpen || (!isAuthenticatedGatePassed && unauthView === "landing")) {
+    return (
+      <Suspense fallback={lazyFallback}>
+        <SaaSLandingView
+          lang={lang}
+          isSignedIn={isAuthenticatedGatePassed}
+          onToggleLang={() => setLang((prev) => (prev === "vi" ? "en" : "vi"))}
+          onOpenLogin={() => {
+            setLandingOverlayOpen(false);
+            setUnauthView("login");
+          }}
+          onStartFreeTrial={(planName) => {
+            setLandingOverlayOpen(false);
+            setDemoUnlocked(true);
+            showToast(
+              lang === "vi"
+                ? `Đã mở khóa dùng thử ${planName || "SocialFlow 7 ngày"}!`
+                : `Unlocked ${planName || "SocialFlow 7-day trial"}!`,
+            );
+          }}
+          onBackToApp={
+            isAuthenticatedGatePassed ? () => setLandingOverlayOpen(false) : undefined
+          }
+        />
+      </Suspense>
+    );
+  }
+
   if (!isAuthenticatedGatePassed) {
     return (
       <LoginGateView
@@ -1807,6 +1854,7 @@ export default function App() {
               : "Opened local workspace preview.",
           );
         }}
+        onBackToLanding={() => setUnauthView("landing")}
       />
     );
   }
@@ -1903,8 +1951,21 @@ export default function App() {
           ))}
         </nav>
 
-        {/* Sidebar Footer: PWA Install, Engine Mode, Account, Language & Offline Switch */}
+        {/* Sidebar Footer: SaaS Sales Page, PWA Install, Engine Mode, Account, Language & Offline Switch */}
         <div className="p-3 border-t border-slate-200 space-y-2.5">
+          <button
+            type="button"
+            onClick={() => setLandingOverlayOpen(true)}
+            className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-medium text-slate-700 transition-colors"
+          >
+            <span className="inline-flex items-center gap-1.5 truncate">
+              <Store className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+              <span className="truncate">
+                {lang === "vi" ? "Trang bán hàng SaaS" : "SaaS Sales Page"}
+              </span>
+            </span>
+            <span className="text-[10px] font-mono text-slate-400 shrink-0">?landing=1</span>
+          </button>
           <PWAInstallButton lang={lang} />
           <button
             type="button"
@@ -2137,6 +2198,21 @@ export default function App() {
               >
                 <Store className="w-4 h-4" />
                 <span>{lang === "vi" ? "Mini-Catalog" : "Catalog"}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setLandingOverlayOpen(true);
+                }}
+                className="col-span-2 min-h-[44px] px-3 text-xs font-semibold text-blue-800 bg-blue-50 border border-blue-200 rounded-xl inline-flex items-center justify-center gap-1.5"
+              >
+                <Sparkles className="w-4 h-4" />
+                <span>
+                  {lang === "vi"
+                    ? "Mở Trang Bán Hàng SaaS & Bảng Giá (?landing=1)"
+                    : "Open SaaS Sales & Pricing Page"}
+                </span>
               </button>
               <button
                 type="button"
@@ -2640,6 +2716,11 @@ export default function App() {
         }
         onOpenAccountModal={() => setAccountModalOpen(true)}
         onToggleDarkMode={() => setDarkMode((v) => !v)}
+        onOpenSaaSLanding={() => setLandingOverlayOpen(true)}
+        onExportCeoWord={() => {
+          void exportCeoMonthlyReportWord(persona.name);
+          showToast(lang === "vi" ? "Đang tải Báo Cáo CEO (.DOC Word)..." : "Downloading CEO Word...");
+        }}
         onExportCeoPdf={() => {
           void exportCeoMonthlyReportPdf(persona.name);
           showToast(lang === "vi" ? "Đang tải Báo Cáo CEO (.PDF)..." : "Downloading CEO PDF...");

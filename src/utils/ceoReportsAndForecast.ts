@@ -458,6 +458,116 @@ export async function exportCeoMonthlyReportExcel(): Promise<void> {
   XLSX.writeFile(wb, `ROAR-CEO-SoKeToan-${monthStamp}.xlsx`);
 }
 
+export async function exportCeoMonthlyReportWord(brandName = "ROAR COFFEE®"): Promise<void> {
+  const { downloadWordHtmlDocument } = await import("./exportReports");
+  const orders = loadOrders();
+  const summary = buildCeoFinancialSummary(orders);
+  const forecast = computeSevenDayRoastForecast();
+  const monthStamp = new Date().toISOString().slice(0, 7);
+
+  const esc = (s: string) =>
+    String(s || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+
+  const skuRowsHtml = summary.topSkus
+    .slice(0, 10)
+    .map(
+      (s, i) => `<tr>
+        <td>${i + 1}</td>
+        <td><strong>${esc(s.sku)}</strong></td>
+        <td>${esc(s.name)}</td>
+        <td class="num">${s.qty}</td>
+        <td class="num">${formatVnd(s.revenue)}</td>
+        <td class="num">${formatVnd(s.profit)}</td>
+      </tr>`,
+    )
+    .join("");
+
+  const vipRowsHtml = summary.topClients
+    .slice(0, 10)
+    .map(
+      (c, i) => `<tr>
+        <td>${i + 1}</td>
+        <td><strong>${esc(c.name)}</strong></td>
+        <td>${esc(c.phone)}</td>
+        <td>${esc(c.tier)}</td>
+        <td class="num">${c.orders}</td>
+        <td class="num">${formatVnd(c.total)}</td>
+      </tr>`,
+    )
+    .join("");
+
+  const ctvSectionHtml =
+    summary.affiliatesReport.length > 0
+      ? `<h2>4. Đối soát Hoa hồng CTV / Barista</h2>
+         <table>
+           <thead>
+             <tr><th>Mã CTV</th><th>Tên đối tác</th><th class="num">Số đơn</th><th class="num">Doanh số</th><th class="num">Hoa hồng</th></tr>
+           </thead>
+           <tbody>
+             ${summary.affiliatesReport
+               .map(
+                 (a) => `<tr>
+                   <td><strong>${esc(a.code)}</strong></td>
+                   <td>${esc(a.name)}</td>
+                   <td class="num">${a.orders}</td>
+                   <td class="num">${formatVnd(a.revenue)}</td>
+                   <td class="num"><strong>${formatVnd(a.commission)}</strong></td>
+                 </tr>`,
+               )
+               .join("")}
+           </tbody>
+         </table>`
+      : "";
+
+  const bodyHtml = `
+    <h1>BÁO CÁO ĐIỀU HÀNH THÁNG (CEO EXECUTIVE REPORT) — ${esc(brandName)}</h1>
+    <div class="meta">
+      Kỳ báo cáo: <strong>${esc(monthStamp)}</strong> &nbsp;|&nbsp;
+      Tổng số đơn: <strong>${summary.orderCount} đơn</strong> &nbsp;|&nbsp;
+      Biên lợi nhuận ròng: <strong>~${summary.marginPct}%</strong>
+    </div>
+
+    <h2>1. Tổng hợp Tài chính &amp; Dự báo Xưởng Rang 7 Ngày</h2>
+    <table>
+      <tr>
+        <td class="kpi-box"><div class="kpi-label">Tổng Doanh Thu</div><div class="kpi-val">${formatVnd(summary.totalRevenue)}</div><div style="font-size:9pt;color:#475569;">Đã thu: ${formatVnd(summary.paidRevenue)}</div></td>
+        <td class="kpi-box"><div class="kpi-label">Lãi Ròng Thực Nhận (Sau COGS)</div><div class="kpi-val">${formatVnd(summary.totalNetProfit)}</div><div style="font-size:9pt;color:#475569;">Giá vốn: ${formatVnd(summary.totalCogs)}</div></td>
+      </tr>
+      <tr>
+        <td class="kpi-box"><div class="kpi-label">Công nợ &amp; Chưa thu tiền</div><div class="kpi-val">${formatVnd(summary.unpaidReceivables)}</div><div style="font-size:9pt;color:#475569;">Bao gồm Net-15 &amp; COD</div></td>
+        <td class="kpi-box"><div class="kpi-label">Dự báo rang 7 ngày tới</div><div class="kpi-val">${forecast.totalRoastedKg.toFixed(1)} kg thành phẩm</div><div style="font-size:9pt;color:#475569;">Cần ${forecast.requiredGreenBeansKg.toFixed(1)} kg nhân xanh (tồn ${forecast.currentGreenStockKg.toFixed(1)} kg)</div></td>
+      </tr>
+    </table>
+
+    <h2>2. Top Sản phẩm (SKU) theo Doanh thu &amp; Lãi ròng</h2>
+    <table>
+      <thead>
+        <tr><th>#</th><th>SKU</th><th>Tên sản phẩm</th><th class="num">SL</th><th class="num">Doanh thu</th><th class="num">Lãi ròng</th></tr>
+      </thead>
+      <tbody>${skuRowsHtml || '<tr><td colspan="6">Chưa có dữ liệu đơn hàng.</td></tr>'}</tbody>
+    </table>
+
+    <h2>3. Top Khách hàng VIP &amp; Quán Sỉ</h2>
+    <table>
+      <thead>
+        <tr><th>#</th><th>Khách hàng</th><th>SĐT</th><th>Hạng VIP</th><th class="num">Số đơn</th><th class="num">Tổng chi tiêu</th></tr>
+      </thead>
+      <tbody>${vipRowsHtml || '<tr><td colspan="6">Chưa có dữ liệu khách hàng.</td></tr>'}</tbody>
+    </table>
+
+    ${ctvSectionHtml}
+  `;
+
+  downloadWordHtmlDocument(
+    `ROAR-CEO-BaoCaoThang-${monthStamp}.doc`,
+    `Báo cáo CEO ${monthStamp}`,
+    bodyHtml,
+  );
+}
+
 // ============================================================================
 // Offline Vietnamese Voice Quick-Order Parser (Web Speech API vi-VN)
 // ============================================================================

@@ -21,7 +21,11 @@ import type {
   ScheduledPost,
 } from "../types/app";
 import { aiPost } from "../utils/aiClient";
-import { exportPerformanceExcel, exportPerformancePdf } from "../utils/exportReports";
+import {
+  exportPerformanceExcel,
+  exportPerformancePdf,
+  exportPerformanceWord,
+} from "../utils/exportReports";
 import { GoogleSheetsSyncModal } from "./GoogleSheetsSyncModal";
 import { RoiProfitSection } from "./RoiProfitSection";
 
@@ -108,6 +112,25 @@ export function AnalyticsView({ lang, fanpages, posts, contacts }: AnalyticsView
           <button
             type="button"
             onClick={() =>
+              exportPerformanceWord({
+                timeframe,
+                fanpages,
+                posts,
+                contacts,
+                aiSummary: strategy
+                  ? `${strategy.executiveInsight} ${strategy.crossSharePlan}`
+                  : undefined,
+              })
+            }
+            className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg whitespace-nowrap shrink-0"
+          >
+            <FileText className="w-3.5 h-3.5 text-blue-600" />
+            <span>{lang === "vi" ? "Xuất Word (.doc)" : "Export Word"}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
               exportPerformancePdf({
                 timeframe,
                 fanpages,
@@ -118,7 +141,7 @@ export function AnalyticsView({ lang, fanpages, posts, contacts }: AnalyticsView
                   : undefined,
               })
             }
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg whitespace-nowrap shrink-0"
+            className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg whitespace-nowrap shrink-0"
           >
             <FileText className="w-3.5 h-3.5 text-red-600" />
             <span>{actions.exportPdf}</span>
@@ -127,7 +150,7 @@ export function AnalyticsView({ lang, fanpages, posts, contacts }: AnalyticsView
           <button
             type="button"
             onClick={() => exportPerformanceExcel({ fanpages, posts, contacts })}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg whitespace-nowrap shrink-0"
+            className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg whitespace-nowrap shrink-0"
           >
             <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" />
             <span>{actions.exportExcel}</span>

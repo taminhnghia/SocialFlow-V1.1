@@ -16,6 +16,7 @@ import {
   computeSevenDayRoastForecast,
   exportCeoMonthlyReportExcel,
   exportCeoMonthlyReportPdf,
+  exportCeoMonthlyReportWord,
 } from "../utils/ceoReportsAndForecast";
 import { loadOrders } from "../utils/orderLabelsPdf";
 import { formatVnd } from "../utils/productCatalog";
@@ -73,7 +74,7 @@ export function CareQueueAndForecastPanel({
   const [doneIds, setDoneIds] = useState<string[]>(() => loadDoneFollowupIds());
   const [storedCare, setStoredCare] = useState<PostCareRecord[]>(() => loadStoredCareItems());
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [exportingType, setExportingType] = useState<"pdf" | "xlsx" | null>(null);
+  const [exportingType, setExportingType] = useState<"word" | "pdf" | "xlsx" | null>(null);
 
   const forecast = useMemo(() => computeSevenDayRoastForecast(), []);
 
@@ -147,6 +148,15 @@ export function CareQueueAndForecastPanel({
     void navigator.clipboard?.writeText(item.messageTemplate);
     setCopiedId(item.id);
     window.setTimeout(() => setCopiedId(null), 2400);
+  };
+
+  const handleExportWord = async () => {
+    setExportingType("word");
+    try {
+      await exportCeoMonthlyReportWord("ROAR COFFEE®");
+    } finally {
+      setExportingType(null);
+    }
   };
 
   const handleExportPdf = async () => {
@@ -421,43 +431,40 @@ export function CareQueueAndForecastPanel({
           )}
         </div>
 
-        {/* 1-Click CEO Monthly Reports (PDF & Excel) */}
+        {/* 1-Click CEO Monthly Reports (Word, Excel & PDF) */}
         <div className="pt-3 border-t border-slate-200 space-y-2">
           <div className="text-[11px] font-semibold text-slate-600">
             {lang === "vi"
-              ? "Xuất Báo Cáo Điều Hành Tháng (CEO · 0đ Offline):"
-              : "1-Click CEO Monthly Reports (Offline):"}
+              ? "Xuất Báo Cáo Điều Hành Tháng (Word · Excel · PDF):"
+              : "1-Click CEO Monthly Reports (Word · Excel · PDF):"}
           </div>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-3 gap-2">
             <button
               type="button"
               disabled={exportingType !== null}
-              onClick={() => void handleExportPdf()}
-              className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 rounded-lg whitespace-nowrap"
+              onClick={() => void handleExportWord()}
+              className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-bold text-blue-900 bg-blue-50 hover:bg-blue-100 border border-blue-200 disabled:opacity-50 rounded-lg whitespace-nowrap"
             >
-              <FileText className="w-3.5 h-3.5 text-amber-400" />
-              <span>
-                {exportingType === "pdf"
-                  ? "..."
-                  : lang === "vi"
-                    ? "Báo Cáo CEO (.PDF)"
-                    : "CEO Report (.PDF)"}
-              </span>
+              <FileText className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+              <span>{exportingType === "word" ? "..." : "Word"}</span>
             </button>
             <button
               type="button"
               disabled={exportingType !== null}
               onClick={() => void handleExportExcel()}
-              className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 disabled:opacity-50 rounded-lg whitespace-nowrap"
+              className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-bold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 disabled:opacity-50 rounded-lg whitespace-nowrap"
             >
-              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
-              <span>
-                {exportingType === "xlsx"
-                  ? "..."
-                  : lang === "vi"
-                    ? "Sổ Kế Toán (.XLSX)"
-                    : "Ledger (.XLSX)"}
-              </span>
+              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+              <span>{exportingType === "xlsx" ? "..." : "Excel"}</span>
+            </button>
+            <button
+              type="button"
+              disabled={exportingType !== null}
+              onClick={() => void handleExportPdf()}
+              className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 rounded-lg whitespace-nowrap"
+            >
+              <FileText className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span>{exportingType === "pdf" ? "..." : "PDF"}</span>
             </button>
           </div>
         </div>

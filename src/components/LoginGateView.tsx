@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import {
+  ArrowLeft,
   ArrowRight,
   CheckCircle2,
   Eye,
@@ -34,6 +35,7 @@ interface LoginGateViewProps {
   onGoogleLogin: () => Promise<void>;
   onAuthenticated: (account: AuthenticatedAccount) => void;
   onEnterDemoWorkspace: () => void;
+  onBackToLanding?: () => void;
 }
 
 type GateTab = "login" | "register" | "claim";
@@ -48,6 +50,7 @@ export function LoginGateView({
   onGoogleLogin,
   onAuthenticated,
   onEnterDemoWorkspace,
+  onBackToLanding,
 }: LoginGateViewProps) {
   const [tab, setTab] = useState<GateTab>("login");
   const [needsAdminClaim, setNeedsAdminClaim] = useState(false);
@@ -265,15 +268,27 @@ export function LoginGateView({
       {/* Right Auth Column (Mobile-First Full Viewport) */}
       <main className="flex-1 flex flex-col min-h-screen lg:min-h-0">
         {/* Minimal Top Utility Bar */}
-        <div className="px-5 sm:px-8 pt-5 pb-2 flex items-center justify-between">
-          <div className="flex items-center gap-2.5 lg:invisible">
-            <img
-              src={STUDIO_ASSETS.logo}
-              alt="SocialFlow Logo"
-              referrerPolicy="no-referrer"
-              className="w-8 h-8 rounded-lg object-cover ring-1 ring-blue-600/15"
-            />
-            <span className="text-base font-bold tracking-tight text-slate-900">SocialFlow</span>
+        <div className="px-5 sm:px-8 pt-5 pb-2 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2.5 lg:hidden">
+              <img
+                src={STUDIO_ASSETS.logo}
+                alt="SocialFlow Logo"
+                referrerPolicy="no-referrer"
+                className="w-8 h-8 rounded-lg object-cover ring-1 ring-blue-600/15"
+              />
+              <span className="text-base font-bold tracking-tight text-slate-900">SocialFlow</span>
+            </div>
+            {onBackToLanding && (
+              <button
+                type="button"
+                onClick={onBackToLanding}
+                className="min-h-[40px] px-3 text-xs font-medium text-slate-600 hover:text-slate-950 bg-white border border-slate-200 rounded-xl inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>{lang === "vi" ? "Trang giới thiệu & Bảng giá" : "Product & Pricing"}</span>
+              </button>
+            )}
           </div>
 
           <div className="flex items-center gap-2">

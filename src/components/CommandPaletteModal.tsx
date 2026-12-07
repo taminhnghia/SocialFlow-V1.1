@@ -50,8 +50,10 @@ interface CommandPaletteModalProps {
   onOpenRoasterMode?: () => void;
   onOpenAccountModal?: () => void;
   onToggleDarkMode?: () => void;
+  onExportCeoWord?: () => void;
   onExportCeoPdf?: () => void;
   onExportCeoExcel?: () => void;
+  onOpenSaaSLanding?: () => void;
   onRestoreDailySnapshot?: () => void;
 }
 
@@ -83,8 +85,10 @@ export function CommandPaletteModal({
   onOpenRoasterMode,
   onOpenAccountModal,
   onToggleDarkMode,
+  onExportCeoWord,
   onExportCeoPdf,
   onExportCeoExcel,
+  onOpenSaaSLanding,
   onRestoreDailySnapshot,
 }: CommandPaletteModalProps) {
   const [query, setQuery] = useState("");
@@ -388,6 +392,44 @@ export function CommandPaletteModal({
             },
           ]
         : []),
+      ...(onOpenSaaSLanding
+        ? [
+            {
+              id: "tool-saas-landing",
+              group: lang === "vi" ? "Kinh doanh SaaS" : "SaaS Storefront",
+              title:
+                lang === "vi"
+                  ? "Mở Trang Kinh Doanh & Bảng Giá SaaS SocialFlow (?landing=1)"
+                  : "Open SocialFlow SaaS Sales & Pricing Page (?landing=1)",
+              subtitle: "Trang bán phần mềm · Máy tính ROI, bảng giá Starter/Pro/Agency, VietQR & Đại lý 25–30%",
+              keywords: "saas landing ban hang bang gia vietqr dai ly ctv white label kinh doanh",
+              icon: Store,
+              action: () => {
+                onClose();
+                onOpenSaaSLanding();
+              },
+            },
+          ]
+        : []),
+      ...(onExportCeoWord
+        ? [
+            {
+              id: "tool-ceo-word",
+              group: lang === "vi" ? "Công cụ nhanh" : "Quick Tools",
+              title:
+                lang === "vi"
+                  ? "Xuất Báo Cáo Điều Hành Tháng CEO (.DOC Word)"
+                  : "Export CEO Monthly Executive Report (.DOC Word)",
+              subtitle: "File Word chuẩn tiếng Việt có dấu · Doanh thu, Lãi ròng, Top SKU, VIP & CTV",
+              keywords: "bao cao ceo thang word doc doanh thu lai rong cong no cogs",
+              icon: FileText,
+              action: () => {
+                onClose();
+                onExportCeoWord();
+              },
+            },
+          ]
+        : []),
       ...(onExportCeoPdf
         ? [
             {
@@ -633,8 +675,10 @@ export function CommandPaletteModal({
     onOpenRoasterMode,
     onOpenAccountModal,
     onToggleDarkMode,
+    onExportCeoWord,
     onExportCeoPdf,
     onExportCeoExcel,
+    onOpenSaaSLanding,
     onRestoreDailySnapshot,
   ]);
 

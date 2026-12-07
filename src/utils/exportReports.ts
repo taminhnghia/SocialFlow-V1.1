@@ -155,6 +155,303 @@ export function exportPerformanceExcel(params: {
   XLSX.writeFile(wb, `SocialFlow-Analytics-${new Date().toISOString().slice(0, 10)}.xlsx`);
 }
 
+function escapeHtml(input: string): string {
+  return String(input || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+export function downloadWordHtmlDocument(filename: string, title: string, bodyHtml: string): void {
+  const safeName = filename.endsWith(".doc") ? filename : `${filename}.doc`;
+  const html = `<!DOCTYPE html>
+<html xmlns:o="urn:schemas-microsoft-com:office:office"
+      xmlns:w="urn:schemas-microsoft-com:office:word"
+      xmlns="http://www.w3.org/TR/REC-html40"
+      lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <title>${escapeHtml(title)}</title>
+  <style>
+    @page { size: A4; margin: 20mm 18mm; }
+    body { font-family: "Segoe UI", Arial, sans-serif; color: #0f172a; font-size: 11pt; line-height: 1.5; }
+    h1 { font-size: 18pt; color: #1e3a8a; margin: 0 0 4pt 0; }
+    h2 { font-size: 13pt; color: #0f172a; border-bottom: 1.5pt solid #e2e8f0; padding-bottom: 4pt; margin: 18pt 0 8pt 0; }
+    .meta { color: #64748b; font-size: 9.5pt; margin-bottom: 14pt; }
+    table { width: 100%; border-collapse: collapse; margin: 8pt 0 14pt 0; font-size: 10pt; }
+    th { background: #f1f5f9; color: #0f172a; text-align: left; padding: 6pt 8pt; border: 1px solid #cbd5e1; font-weight: 700; }
+    td { padding: 6pt 8pt; border: 1px solid #e2e8f0; vertical-align: top; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
+    .kpi-box { background: #f8fafc; border: 1px solid #cbd5e1; padding: 8pt 10pt; }
+    .kpi-label { font-size: 8.5pt; color: #475569; text-transform: uppercase; font-weight: 700; }
+    .kpi-val { font-size: 14pt; color: #1e3a8a; font-weight: 700; margin-top: 2pt; }
+    .note { background: #eff6ff; border: 1px solid #bfdbfe; padding: 10pt; font-size: 10pt; color: #1e3a8a; }
+    .footer { margin-top: 22pt; padding-top: 8pt; border-top: 1px solid #e2e8f0; font-size: 9pt; color: #64748b; }
+  </style>
+</head>
+<body>
+  ${bodyHtml}
+  <div class="footer">
+    Báo cáo được xuất tự động từ hệ thống <strong>SocialFlow — ROAR COFFEE®</strong> lúc ${escapeHtml(new Date().toLocaleString("vi-VN"))}.
+  </div>
+</body>
+</html>`;
+
+  const blob = new Blob(["\ufeff", html], {
+    type: "application/msword;charset=utf-8",
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = safeName;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+export function exportPerformanceWord(params: {
+  timeframe: string;
+  fanpages: FanpageAccount[];
+  posts: ScheduledPost[];
+  contacts: ContactLead[];
+  aiSummary?: string;
+}) {
+  const totalFollowers = params.fanpages.reduce((sum, p) => sum + p.followers, 0);
+  const totalDailyViews = params.fanpages.reduce((sum, p) => sum + p.dailyViews, 0);
+  const avgSafety =
+    params.fanpages.length > 0
+      ? Math.round(params.fanpages.reduce((sum, p) => sum + p.safetyScore, 0) / params.fanpages.length)
+      : 100;
+
+  const pageRowsHtml = params.fanpages
+    .map(
+      (p, i) => `<tr>
+        <td>${i + 1}</td>
+        <td><strong>${escapeHtml(p.name)}</strong><br/><span style="color:#64748b;font-size:9pt;">${escapeHtml(p.handle)}</span></td>
+        <td>${escapeHtml(p.platform.toUpperCase())}</td>
+        <td class="num">${p.followers.toLocaleString("vi-VN")}</td>
+        <td class="num">${p.dailyViews.toLocaleString("vi-VN")}</td>
+        <td class="num">${p.engagementRate}%</td>
+        <td class="num">${p.safetyScore}%</td>
+        <td>${p.crossShareEnabled ? "Đang bật" : "Tạm tắt"}</td>
+      </tr>`,
+    )
+    .join("");
+
+  const postRowsHtml = params.posts
+    .slice(0, 15)
+    .map(
+      (post, i) => `<tr>
+        <td>${i + 1}</td>
+        <td>${escapeHtml(post.title)}</td>
+        <td>${escapeHtml(post.targetPage)}</td>
+        <td>${escapeHtml(post.scheduledAt)}</td>
+        <td>${escapeHtml(post.status)}</td>
+        <td class="num">${post.estimatedReach.toLocaleString("vi-VN")}</td>
+      </tr>`,
+    )
+    .join("");
+
+  const bodyHtml = `
+    <h1>BÁO CÁO HIỆU SUẤT &amp; TĂNG TRƯỞNG ĐA KÊNH — SOCIALFLOW</h1>
+    <div class="meta">
+      Kỳ báo cáo: <strong>${escapeHtml(params.timeframe.toUpperCase())}</strong> &nbsp;|&nbsp;
+      Ngày xuất: <strong>${escapeHtml(new Date().toLocaleString("vi-VN"))}</strong>
+    </div>
+
+    <h2>1. Chỉ số Tổng quan (KPI Điều hành)</h2>
+    <table>
+      <tr>
+        <td class="kpi-box"><div class="kpi-label">Số kênh đang quản lý</div><div class="kpi-val">${params.fanpages.length} kênh</div></td>
+        <td class="kpi-box"><div class="kpi-label">Tổng người theo dõi</div><div class="kpi-val">${totalFollowers.toLocaleString("vi-VN")}</div></td>
+        <td class="kpi-box"><div class="kpi-label">Lượt xem / ngày</div><div class="kpi-val">${totalDailyViews.toLocaleString("vi-VN")}</div></td>
+        <td class="kpi-box"><div class="kpi-label">Điểm an toàn TB</div><div class="kpi-val">${avgSafety}/100</div></td>
+      </tr>
+      <tr>
+        <td class="kpi-box" colspan="2"><div class="kpi-label">Bài viết đã lên lịch / đăng</div><div class="kpi-val">${params.posts.length} bài</div></td>
+        <td class="kpi-box" colspan="2"><div class="kpi-label">Khách hàng trong CRM</div><div class="kpi-val">${params.contacts.length} liên hệ</div></td>
+      </tr>
+    </table>
+
+    <h2>2. Danh sách Fanpage &amp; Hiệu suất Kéo View Chéo</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Tên Fanpage / Kênh</th>
+          <th>Nền tảng</th>
+          <th class="num">Follow</th>
+          <th class="num">View/ngày</th>
+          <th class="num">ER</th>
+          <th class="num">An toàn</th>
+          <th>Kéo chéo</th>
+        </tr>
+      </thead>
+      <tbody>${pageRowsHtml}</tbody>
+    </table>
+
+    <h2>3. Lịch Đăng Bài Gần Nhất (${Math.min(15, params.posts.length)}/${params.posts.length} bài)</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Tiêu đề bài viết</th>
+          <th>Kênh đích</th>
+          <th>Khung giờ</th>
+          <th>Trạng thái</th>
+          <th class="num">Tiếp cận dự kiến</th>
+        </tr>
+      </thead>
+      <tbody>${postRowsHtml}</tbody>
+    </table>
+
+    ${
+      params.aiSummary
+        ? `<h2>4. Nhận định &amp; Đề xuất Chiến lược AI</h2>
+           <div class="note">${escapeHtml(params.aiSummary)}</div>`
+        : ""
+    }
+  `;
+
+  downloadWordHtmlDocument(
+    `SocialFlow-BaoCao-${params.timeframe}-${new Date().toISOString().slice(0, 10)}.doc`,
+    "Báo cáo Hiệu suất SocialFlow",
+    bodyHtml,
+  );
+}
+
+export function exportRoiReport(
+  format: "word" | "excel" | "pdf",
+  params: {
+    cpmVnd: number;
+    avgOrderVnd: number;
+    closeRatePct: number;
+    monthlyOrganicViews: number;
+    adCostSavedVnd: number;
+    estOrdersPerMonth: number;
+    estCrmRevenueVnd: number;
+    totalMonthlyValueVnd: number;
+    perPageBreakdown: { fullName: string; adSavedTr: number; revenueTr: number }[];
+  },
+) {
+  const dateStamp = new Date().toISOString().slice(0, 10);
+
+  if (format === "excel") {
+    const wb = XLSX.utils.book_new();
+    const summaryRows = [
+      { "Chỉ số ROI": "Ngày lập báo cáo", "Giá trị": dateStamp },
+      { "Chỉ số ROI": "CPM Quảng cáo tham chiếu (VND / 1.000 view)", "Giá trị": params.cpmVnd },
+      { "Chỉ số ROI": "Giá trị đơn trung bình (VND)", "Giá trị": params.avgOrderVnd },
+      { "Chỉ số ROI": "Tỷ lệ chốt phễu CRM (%)", "Giá trị": `${params.closeRatePct}%` },
+      { "Chỉ số ROI": "Tổng lượt xem tự nhiên / tháng", "Giá trị": params.monthlyOrganicViews },
+      { "Chỉ số ROI": "Tiền quảng cáo tiết kiệm / tháng (VND)", "Giá trị": params.adCostSavedVnd },
+      { "Chỉ số ROI": "Số đơn chốt dự kiến / tháng", "Giá trị": params.estOrdersPerMonth },
+      { "Chỉ số ROI": "Doanh thu dự kiến từ CRM / tháng (VND)", "Giá trị": params.estCrmRevenueVnd },
+      { "Chỉ số ROI": "Tổng giá trị tạo ra / tháng (VND)", "Giá trị": params.totalMonthlyValueVnd },
+    ];
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summaryRows), "TongHop_ROI");
+
+    const breakdownRows = params.perPageBreakdown.map((p) => ({
+      "Kênh / Fanpage": p.fullName,
+      "Tiết kiệm Ads (Triệu VND)": p.adSavedTr,
+      "Doanh thu CRM (Triệu VND)": p.revenueTr,
+      "Tổng giá trị (Triệu VND)": Number((p.adSavedTr + p.revenueTr).toFixed(2)),
+    }));
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(breakdownRows), "ChiTietTheoKenh");
+    XLSX.writeFile(wb, `SocialFlow-BaoCao-ROI-${dateStamp}.xlsx`);
+    return;
+  }
+
+  if (format === "word") {
+    const rowsHtml = params.perPageBreakdown
+      .map(
+        (p, idx) => `<tr>
+          <td>${idx + 1}</td>
+          <td>${escapeHtml(p.fullName)}</td>
+          <td class="num">${p.adSavedTr.toFixed(2)} tr đ</td>
+          <td class="num">${p.revenueTr.toFixed(2)} tr đ</td>
+          <td class="num"><strong>${(p.adSavedTr + p.revenueTr).toFixed(2)} tr đ</strong></td>
+        </tr>`,
+      )
+      .join("");
+
+    const bodyHtml = `
+      <h1>BÁO CÁO HIỆU QUẢ ĐẦU TƯ (ROI) &amp; TIẾT KIỆM QUẢNG CÁO</h1>
+      <div class="meta">Ngày lập: <strong>${escapeHtml(new Date().toLocaleString("vi-VN"))}</strong> &nbsp;|&nbsp; Tham chiếu CPM: ${params.cpmVnd.toLocaleString("vi-VN")} đ &nbsp;|&nbsp; Tỷ lệ chốt CRM: ${params.closeRatePct}%</div>
+      <h2>1. Tổng hợp Giá trị Hàng tháng</h2>
+      <table>
+        <tr>
+          <td class="kpi-box"><div class="kpi-label">Tiết kiệm quảng cáo / tháng</div><div class="kpi-val">${params.adCostSavedVnd.toLocaleString("vi-VN")} đ</div></td>
+          <td class="kpi-box"><div class="kpi-label">Doanh thu dự kiến CRM</div><div class="kpi-val">${params.estCrmRevenueVnd.toLocaleString("vi-VN")} đ</div></td>
+          <td class="kpi-box"><div class="kpi-label">Tổng giá trị tạo ra / tháng</div><div class="kpi-val">${params.totalMonthlyValueVnd.toLocaleString("vi-VN")} đ</div></td>
+        </tr>
+      </table>
+      <h2>2. Đóng góp ROI theo từng Fanpage / Kênh</h2>
+      <table>
+        <thead>
+          <tr><th>#</th><th>Tên kênh</th><th class="num">Tiết kiệm Ads</th><th class="num">Doanh thu CRM</th><th class="num">Tổng giá trị</th></tr>
+        </thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>
+    `;
+    downloadWordHtmlDocument(`SocialFlow-BaoCao-ROI-${dateStamp}.doc`, "Báo cáo ROI SocialFlow", bodyHtml);
+    return;
+  }
+
+  // PDF export
+  const doc = new jsPDF({ unit: "pt", format: "a4" });
+  let y = 52;
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(17);
+  doc.text("SOCIALFLOW - MONTHLY ROI & AD-SPEND SAVED REPORT", 44, y);
+  y += 22;
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(10);
+  doc.setTextColor(80, 90, 105);
+  doc.text(
+    `Date: ${dateStamp} | CPM: ${params.cpmVnd.toLocaleString("en-US")} VND | Avg Order: ${params.avgOrderVnd.toLocaleString("en-US")} VND | Close Rate: ${params.closeRatePct}%`,
+    44,
+    y,
+  );
+  y += 28;
+  doc.setTextColor(15, 23, 42);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(12);
+  doc.text("1. Monthly Financial Impact", 44, y);
+  y += 20;
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(10.5);
+  doc.text(`Monthly Organic Views: ${params.monthlyOrganicViews.toLocaleString("en-US")}`, 56, y);
+  y += 17;
+  doc.text(`Estimated Ad-Spend Saved: ${params.adCostSavedVnd.toLocaleString("en-US")} VND`, 56, y);
+  y += 17;
+  doc.text(`Projected CRM Orders: ${params.estOrdersPerMonth} orders / month`, 56, y);
+  y += 17;
+  doc.text(`Projected CRM Revenue: ${params.estCrmRevenueVnd.toLocaleString("en-US")} VND`, 56, y);
+  y += 17;
+  doc.setFont("helvetica", "bold");
+  doc.text(`Total Monthly ROI Value: ${params.totalMonthlyValueVnd.toLocaleString("en-US")} VND`, 56, y);
+  y += 30;
+
+  doc.setFontSize(12);
+  doc.text("2. Per-Channel ROI Breakdown (Million VND)", 44, y);
+  y += 20;
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9.5);
+  params.perPageBreakdown.forEach((p, idx) => {
+    doc.text(
+      `${idx + 1}. ${removeVietnameseDiacriticsForPdf(p.fullName)} — Ad Saved: ${p.adSavedTr.toFixed(2)}M | CRM Rev: ${p.revenueTr.toFixed(2)}M | Total: ${(p.adSavedTr + p.revenueTr).toFixed(2)}M VND`,
+      52,
+      y,
+    );
+    y += 16;
+  });
+  doc.save(`SocialFlow-BaoCao-ROI-${dateStamp}.pdf`);
+}
+
 export function downloadPhoneImportTemplate() {
   const wb = XLSX.utils.book_new();
   const sampleRows = [

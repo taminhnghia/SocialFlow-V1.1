@@ -9,8 +9,9 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { Calculator, DollarSign, TrendingUp } from "lucide-react";
+import { Calculator, DollarSign, FileSpreadsheet, FileText, TrendingUp } from "lucide-react";
 import type { ContactLead, FanpageAccount, Language } from "../types/app";
+import { exportRoiReport } from "../utils/exportReports";
 
 interface RoiProfitSectionProps {
   lang: Language;
@@ -89,6 +90,38 @@ export function RoiProfitSection({ lang, fanpages, contacts }: RoiProfitSectionP
               ? "Tự quy đổi lượt xem tự nhiên + kéo chéo đa Fanpage ra chi phí quảng cáo tiết kiệm được và doanh thu dự kiến từ phễu CRM."
               : "Translates organic cross-fanpage reach into ad cost saved and projected CRM revenue."}
           </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          {(
+            [
+              { fmt: "word", label: "Word", cls: "text-blue-800 bg-blue-50 hover:bg-blue-100 border-blue-200", iconCls: "text-blue-600", Icon: FileText },
+              { fmt: "excel", label: "Excel", cls: "text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border-emerald-200", iconCls: "text-emerald-600", Icon: FileSpreadsheet },
+              { fmt: "pdf", label: "PDF", cls: "text-slate-700 bg-white hover:bg-slate-50 border-slate-200", iconCls: "text-red-600", Icon: FileText },
+            ] as const
+          ).map(({ fmt, label, cls, iconCls, Icon }) => (
+            <button
+              key={fmt}
+              type="button"
+              onClick={() =>
+                exportRoiReport(fmt, {
+                  cpmVnd,
+                  avgOrderVnd,
+                  closeRatePct,
+                  monthlyOrganicViews: metrics.monthlyOrganicViews,
+                  adCostSavedVnd: metrics.adCostSavedVnd,
+                  estOrdersPerMonth: metrics.estOrdersPerMonth,
+                  estCrmRevenueVnd: metrics.estCrmRevenueVnd,
+                  totalMonthlyValueVnd: metrics.totalMonthlyValueVnd,
+                  perPageBreakdown: metrics.perPageBreakdown,
+                })
+              }
+              className={`min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium border rounded-lg whitespace-nowrap transition-colors ${cls}`}
+            >
+              <Icon className={`w-3.5 h-3.5 ${iconCls}`} />
+              <span>{label}</span>
+            </button>
+          ))}
         </div>
       </div>
 
