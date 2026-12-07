@@ -1771,13 +1771,19 @@ export default function App() {
     <div className="min-h-screen bg-slate-50 text-slate-900 flex">
       {/* Desktop Left Sidebar */}
       <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 bg-white border-r border-slate-200 z-30">
-        <div className="h-14 px-5 flex items-center border-b border-slate-200">
+        <div className="h-14 px-4 flex items-center border-b border-slate-200">
           <button
             type="button"
             onClick={() => setActiveNav("overview")}
-            className="text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap"
+            className="flex items-center gap-2.5 text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap group"
           >
-            {t.brand}
+            <img
+              src={STUDIO_ASSETS.logo}
+              alt="SocialFlow Logo"
+              referrerPolicy="no-referrer"
+              className="w-8 h-8 rounded-lg object-cover shrink-0 shadow-xs ring-1 ring-blue-600/15 group-hover:scale-[1.03] transition-transform"
+            />
+            <span>{t.brand}</span>
           </button>
         </div>
 
@@ -1932,9 +1938,17 @@ export default function App() {
           <div className="relative bg-white rounded-t-3xl z-10 border-t border-slate-200 max-h-[82vh] flex flex-col shadow-2xl">
             <div className="w-10 h-1.5 bg-slate-300 rounded-full mx-auto my-3 shrink-0" />
             <div className="px-5 pb-3 flex items-center justify-between border-b border-slate-100">
-              <span className="text-base font-bold text-slate-900">
-                {lang === "vi" ? "Điều hướng & Cài đặt" : "Navigation & Settings"}
-              </span>
+              <div className="flex items-center gap-2.5 min-w-0">
+                <img
+                  src={STUDIO_ASSETS.logo}
+                  alt="SocialFlow Logo"
+                  referrerPolicy="no-referrer"
+                  className="w-7 h-7 rounded-lg object-cover shrink-0 ring-1 ring-blue-600/15"
+                />
+                <span className="text-base font-bold text-slate-900 truncate">
+                  {t.brand} · {lang === "vi" ? "Điều hướng" : "Navigation"}
+                </span>
+              </div>
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}
@@ -2063,10 +2077,15 @@ export default function App() {
                   setMobileMenuOpen(false);
                   setAccountModalOpen(true);
                 }}
-                className="col-span-2 min-h-[46px] px-4 text-sm font-semibold text-white bg-blue-600 rounded-xl inline-flex items-center justify-center gap-2"
+                className="col-span-2 min-h-[46px] px-4 text-sm font-semibold text-white bg-blue-600 rounded-xl inline-flex items-center justify-center gap-2.5"
               >
-                <UserCog className="w-4 h-4" />
-                <span>
+                <img
+                  src={user?.photoURL || STUDIO_ASSETS.avatar}
+                  alt="User profile"
+                  referrerPolicy="no-referrer"
+                  className="w-6 h-6 rounded-full object-cover shrink-0 ring-2 ring-white/40"
+                />
+                <span className="truncate">
                   {activeAccount
                     ? `${activeAccount.displayName} · ${ROLE_META[activeAccount.role].shortVi}`
                     : lang === "vi"
@@ -2092,6 +2111,12 @@ export default function App() {
             >
               <Menu className="w-5 h-5" />
             </button>
+            <img
+              src={STUDIO_ASSETS.logo}
+              alt="SocialFlow"
+              referrerPolicy="no-referrer"
+              className="lg:hidden w-7 h-7 rounded-lg object-cover shrink-0 ring-1 ring-blue-600/15"
+            />
             <div className="text-sm font-medium text-slate-500 truncate">
               <span className="hidden sm:inline text-slate-400">{t.brand} / </span>
               <span className="text-slate-900 font-semibold">{t.nav[activeNav]}</span>
