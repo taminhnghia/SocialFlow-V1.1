@@ -1,0 +1,373 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Application user profile with RBAC role and security settings.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "manager", "editor", "viewer"]
+        },
+        "twoFactorEnabled": {
+          "type": "boolean"
+        },
+        "language": {
+          "type": "string",
+          "enum": ["vi", "en"]
+        },
+        "personaName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "personaTone": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "role", "twoFactorEnabled", "language", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Isolated PII document for user email and phone number.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "backupFrequency": {
+          "type": "string",
+          "enum": ["hourly", "daily", "weekly"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "backupFrequency", "createdAt", "updatedAt"]
+    },
+    "FanpageAccount": {
+      "title": "FanpageAccount",
+      "description": "Managed social media fanpage, group, or creator channel.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "platform": {
+          "type": "string",
+          "enum": ["facebook", "tiktok", "instagram", "youtube", "threads", "group"]
+        },
+        "handle": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "followers": {
+          "type": "number"
+        },
+        "dailyViews": {
+          "type": "number"
+        },
+        "engagementRate": {
+          "type": "number"
+        },
+        "safetyScore": {
+          "type": "number"
+        },
+        "crossShareEnabled": {
+          "type": "boolean"
+        },
+        "autoInteractEnabled": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "warmup", "paused"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "platform",
+        "handle",
+        "followers",
+        "dailyViews",
+        "engagementRate",
+        "safetyScore",
+        "crossShareEnabled",
+        "autoInteractEnabled",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ScheduledPost": {
+      "title": "ScheduledPost",
+      "description": "Multi-platform scheduled content item with cross-fanpage distribution.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "content": {
+          "type": "string",
+          "maxLength": 5000
+        },
+        "contentType": {
+          "type": "string",
+          "enum": ["post", "short_video", "image_series", "group_post"]
+        },
+        "platform": {
+          "type": "string",
+          "enum": ["facebook", "tiktok", "instagram", "youtube", "threads", "group"]
+        },
+        "targetPage": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "scheduledAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "crossSharePages": {
+          "type": "array"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["draft", "pending_approval", "scheduled", "published"]
+        },
+        "estimatedReach": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "content",
+        "contentType",
+        "platform",
+        "targetPage",
+        "scheduledAt",
+        "status",
+        "estimatedReach",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ContactLead": {
+      "title": "ContactLead",
+      "description": "Imported or discovered friend/network contact with interaction memory.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "city": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "interest": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "sourceGroup": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "friendStatus": {
+          "type": "string",
+          "enum": ["discovered", "requested", "connected", "nurturing"]
+        },
+        "lastInteractionSummary": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "fullName",
+        "phone",
+        "city",
+        "interest",
+        "friendStatus",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudBackupSnapshot": {
+      "title": "CloudBackupSnapshot",
+      "description": "Periodic cloud backup metadata record.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "pagesCount": {
+          "type": "number"
+        },
+        "postsCount": {
+          "type": "number"
+        },
+        "contactsCount": {
+          "type": "number"
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["auto", "manual"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "label", "pagesCount", "postsCount", "contactsCount", "mode", "createdAt"]
+    },
+    "CmsAuditLog": {
+      "title": "CmsAuditLog",
+      "description": "Governance and user feedback audit entry.",
+      "type": "object",
+      "properties": {
+        "actorId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "action": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "category": {
+          "type": "string",
+          "enum": ["cms", "security", "automation", "feedback"]
+        },
+        "details": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["actorId", "actorName", "action", "category", "details", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Public/workspace profile and RBAC role metadata for each user."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Isolated PII (email, phone, backup settings) accessible only to owner or admin."
+    },
+    "/fanpages/{fanpageId}": {
+      "schema": { "$ref": "#/entities/FanpageAccount" },
+      "description": "Managed fanpages, social profiles, and community groups."
+    },
+    "/scheduledPosts/{postId}": {
+      "schema": { "$ref": "#/entities/ScheduledPost" },
+      "description": "Scheduled and published multi-platform posts and content series."
+    },
+    "/contacts/{contactId}": {
+      "schema": { "$ref": "#/entities/ContactLead" },
+      "description": "Owner-scoped CRM leads and friend-automation targets with PII isolation."
+    },
+    "/backups/{backupId}": {
+      "schema": { "$ref": "#/entities/CloudBackupSnapshot" },
+      "description": "Owner-scoped cloud backup snapshots."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/CmsAuditLog" },
+      "description": "CMS governance, security events, and user feedback records."
+    }
+  }
+}
