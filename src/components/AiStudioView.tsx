@@ -873,7 +873,7 @@ export function AiStudioView({
       </form>
 
       {/* Output Segmented Navigation */}
-      <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto">
+      <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl overflow-x-auto no-scrollbar">
         {[
           { id: "trend", label: t.trendTab, icon: TrendingUp },
           { id: "posts", label: t.postsTab, icon: CalendarPlus },

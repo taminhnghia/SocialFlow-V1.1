@@ -687,7 +687,7 @@ export function NetworkCrmView({
           <p className="mt-1 text-sm text-slate-600">{t.subtitle}</p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
           <input
             ref={fileInputRef}
             type="file"
@@ -698,34 +698,34 @@ export function NetworkCrmView({
           <button
             type="button"
             onClick={() => setSheetsModalOpen(true)}
-            className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg whitespace-nowrap shrink-0"
+            className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 text-xs font-medium text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-xl whitespace-nowrap shrink-0"
           >
-            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
-            <span>{lang === "vi" ? "Đồng bộ Sheets" : "Google Sheets"}</span>
+            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+            <span className="truncate">{lang === "vi" ? "Đồng bộ Sheets" : "Google Sheets"}</span>
           </button>
           <button
             type="button"
             onClick={downloadPhoneImportTemplate}
-            className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg whitespace-nowrap shrink-0"
+            className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl whitespace-nowrap shrink-0"
           >
-            <Download className="w-3.5 h-3.5" />
-            <span>{t.downloadTemplate}</span>
+            <Download className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">{t.downloadTemplate}</span>
           </button>
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg whitespace-nowrap shrink-0"
+            className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl whitespace-nowrap shrink-0"
           >
-            <Upload className="w-3.5 h-3.5" />
-            <span>{t.importExcel}</span>
+            <Upload className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">{t.importExcel}</span>
           </button>
           <button
             type="button"
             onClick={handleDiscoverCriteria}
-            className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg whitespace-nowrap shrink-0"
+            className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-xl whitespace-nowrap shrink-0"
           >
-            <UserPlus className="w-3.5 h-3.5" />
-            <span>{t.discoverBtn}</span>
+            <UserPlus className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">{t.discoverBtn}</span>
           </button>
         </div>
       </div>
@@ -742,7 +742,7 @@ export function NetworkCrmView({
       )}
 
       {/* Segmented Navigation: CRM | B2B Kanban | Unified Inbox & /Macros | Comment-to-CRM | Smart 7-Day Drip | Catalog & PDF Quote */}
-      <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl overflow-x-auto">
+      <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl overflow-x-auto no-scrollbar">
         {[
           {
             id: "crm",
@@ -864,7 +864,90 @@ export function NetworkCrmView({
               </div>
             </div>
 
-            <div className="overflow-x-auto">
+            {/* Mobile Tap-Card Contact List */}
+            <div className="divide-y divide-slate-100 md:hidden">
+              {filteredContacts.slice(0, visibleContactLimit).map((lead) => {
+                const isSelected = selectedContact?.id === lead.id;
+                return (
+                  <div
+                    key={lead.id}
+                    onClick={() => setSelectedContactId(lead.id)}
+                    className={`p-4 space-y-2.5 cursor-pointer transition-colors ${
+                      isSelected ? "bg-blue-50/70" : "hover:bg-slate-50"
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="font-semibold text-slate-900 text-sm truncate">
+                          {lead.fullName}
+                        </div>
+                        <div className="text-xs text-slate-500 mt-0.5 truncate">
+                          {lead.city} · {lead.interest}
+                        </div>
+                      </div>
+                      <span
+                        className={`text-xs font-semibold whitespace-nowrap shrink-0 ${
+                          lead.friendStatus === "nurturing"
+                            ? "text-emerald-700"
+                            : lead.friendStatus === "connected"
+                              ? "text-blue-700"
+                              : lead.friendStatus === "requested"
+                                ? "text-amber-700"
+                                : "text-slate-600"
+                        }`}
+                      >
+                        {lead.friendStatus === "nurturing"
+                          ? lang === "vi"
+                            ? "Đang chăm sóc"
+                            : "Nurturing"
+                          : lead.friendStatus === "connected"
+                            ? lang === "vi"
+                              ? "Đã kết bạn"
+                              : "Connected"
+                            : lead.friendStatus === "requested"
+                              ? lang === "vi"
+                                ? "Đã gửi lời mời"
+                                : "Requested"
+                              : lang === "vi"
+                                ? "Mới tìm thấy"
+                                : "Discovered"}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-3 pt-1">
+                      <span className="text-xs font-mono tabular-nums text-slate-600">
+                        {lead.phone}
+                      </span>
+                      {lead.friendStatus === "discovered" ? (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onUpdateContact(lead.id, { friendStatus: "requested" });
+                          }}
+                          className="min-h-[38px] px-3.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-xl"
+                        >
+                          {lang === "vi" ? "Kết bạn" : "Connect"}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedContactId(lead.id);
+                          }}
+                          className="min-h-[38px] px-3.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl"
+                        >
+                          {lang === "vi" ? "Trò chuyện" : "Engage"}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop Contact Table */}
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-slate-100 text-xs text-slate-500">

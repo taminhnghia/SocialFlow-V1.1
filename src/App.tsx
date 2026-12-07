@@ -29,7 +29,6 @@ import {
   Link2,
   LogIn,
   LogOut,
-  Menu,
   Moon,
   MoreHorizontal,
   Plus,
@@ -47,6 +46,7 @@ import {
 } from "lucide-react";
 import { AccountAuthModal } from "./components/AccountAuthModal";
 import { CommandPaletteModal } from "./components/CommandPaletteModal";
+import { LoginGateView } from "./components/LoginGateView";
 import { OfflineIndicator } from "./components/OfflineIndicator";
 import { PWAInstallButton } from "./components/PWAInstallButton";
 import { SupportChatWidget } from "./components/SupportChatWidget";
@@ -255,7 +255,23 @@ export default function App() {
   const [cmdOpen, setCmdOpen] = useState(false);
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [roasterModeOpen, setRoasterModeOpen] = useState(false);
-  const [activeAccount, setActiveAccount] = useState<AuthenticatedAccount | null>(null);
+  const [activeAccount, setActiveAccount] = useState<AuthenticatedAccount | null>(() => {
+    if (typeof window === "undefined") return null;
+    try {
+      const raw = window.sessionStorage.getItem("socialflow_session_account_v1");
+      return raw ? (JSON.parse(raw) as AuthenticatedAccount) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [demoUnlocked, setDemoUnlocked] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    try {
+      return window.sessionStorage.getItem("socialflow_demo_unlocked_v1") === "1";
+    } catch {
+      return false;
+    }
+  });
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     if (typeof window === "undefined") return false;
     try {
@@ -280,6 +296,32 @@ export default function App() {
       // ignore storage errors
     }
   }, [darkMode]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      if (activeAccount) {
+        window.sessionStorage.setItem("socialflow_session_account_v1", JSON.stringify(activeAccount));
+      } else {
+        window.sessionStorage.removeItem("socialflow_session_account_v1");
+      }
+    } catch {
+      // ignore sessionStorage errors
+    }
+  }, [activeAccount]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      if (demoUnlocked) {
+        window.sessionStorage.setItem("socialflow_demo_unlocked_v1", "1");
+      } else {
+        window.sessionStorage.removeItem("socialflow_demo_unlocked_v1");
+      }
+    } catch {
+      // ignore sessionStorage errors
+    }
+  }, [demoUnlocked]);
 
   const showToast = (message: string, undo?: { label: string; onUndo: () => void }) => {
     setToastMsg(message);
@@ -819,8 +861,15 @@ export default function App() {
       // ignore if firebase auth wasn't active
     }
     setActiveAccount(null);
+    setDemoUnlocked(false);
     setRoasterModeOpen(false);
     setTwoFactorVerified(false);
+    try {
+      window.sessionStorage.removeItem("socialflow_session_account_v1");
+      window.sessionStorage.removeItem("socialflow_demo_unlocked_v1");
+    } catch {
+      // ignore
+    }
     showToast(lang === "vi" ? "Đã đăng xuất tài khoản." : "Signed out.");
   };
 
@@ -1728,6 +1777,40 @@ export default function App() {
     );
   }
 
+  // Full-screen Login Gate before entering the internal workspace
+  // (Public QR customer portals above remain directly accessible without login)
+  const isAuthenticatedGatePassed = Boolean(user || activeAccount || demoUnlocked);
+  if (!isAuthenticatedGatePassed) {
+    return (
+      <LoginGateView
+        lang={lang}
+        darkMode={darkMode}
+        firebaseReady={Boolean(auth)}
+        authError={authError}
+        onToggleLang={() => setLang((prev) => (prev === "vi" ? "en" : "vi"))}
+        onToggleDarkMode={() => setDarkMode((v) => !v)}
+        onGoogleLogin={handleGoogleSignIn}
+        onAuthenticated={(acc) => {
+          setActiveAccount(acc);
+          setDemoUnlocked(false);
+          showToast(
+            lang === "vi"
+              ? `Chào mừng ${acc.displayName} (${ROLE_META[acc.role].shortVi})`
+              : `Welcome ${acc.displayName}`,
+          );
+        }}
+        onEnterDemoWorkspace={() => {
+          setDemoUnlocked(true);
+          showToast(
+            lang === "vi"
+              ? "Đã mở không gian làm việc Nội bộ (0đ)."
+              : "Opened local workspace preview.",
+          );
+        }}
+      />
+    );
+  }
+
   // Dedicated Minimal Mobile Roastery & Packing View (forced for roaster role, optional preview for admin/manager)
   if (currentRole === "roaster" || roasterModeOpen) {
     return (
@@ -2026,6 +2109,14 @@ export default function App() {
               </button>
               <button
                 type="button"
+                onClick={() => setDarkMode((v) => !v)}
+                className="min-h-[44px] px-3 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-xl inline-flex items-center justify-center gap-1.5"
+              >
+                {darkMode ? <Sun className="w-4 h-4 text-amber-500" /> : <Moon className="w-4 h-4" />}
+                <span>{darkMode ? (lang === "vi" ? "Chế độ Sáng" : "Light") : (lang === "vi" ? "Chế độ Tối" : "Dark")}</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => setOfflineMode((v) => !v)}
                 className={`min-h-[44px] px-3 text-xs font-medium rounded-xl border inline-flex items-center justify-center gap-1.5 ${
                   offlineMode
@@ -2053,10 +2144,10 @@ export default function App() {
                   setMobileMenuOpen(false);
                   openOrderTrackerPortal();
                 }}
-                className="min-h-[44px] px-3 text-xs font-semibold text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-xl inline-flex items-center justify-center gap-1.5"
+                className="col-span-2 min-h-[44px] px-3 text-xs font-semibold text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-xl inline-flex items-center justify-center gap-1.5"
               >
                 <Truck className="w-4 h-4" />
-                <span>{lang === "vi" ? "Tra cứu đơn" : "Track Order"}</span>
+                <span>{lang === "vi" ? "Tra cứu đơn hàng khách (?track=1)" : "Track Order Portal"}</span>
               </button>
               {canOpenRoasterMode(currentRole) && (
                 <button
@@ -2100,73 +2191,46 @@ export default function App() {
 
       {/* Main Content Shell */}
       <div className="flex-1 lg:pl-64 flex flex-col min-w-0">
-        {/* Compact Mobile Top Bar (48px on mobile + 56px bottom nav = 104px <= 15% cap) */}
-        <header className="sticky top-0 z-20 h-12 lg:h-14 bg-white/95 backdrop-blur-md border-b border-slate-200 px-3.5 sm:px-6 flex items-center justify-between gap-3">
+        {/* Clean Single-Row Top Bar: Airy Mobile (Logo + Title + 3 Touch Icons) & Focused Desktop */}
+        <header className="sticky top-0 z-20 h-14 bg-white/95 backdrop-blur-md border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
-              onClick={() => setMobileMenuOpen(true)}
-              aria-label="Open menu"
-              className="lg:hidden min-h-[44px] min-w-[44px] -ml-2 flex items-center justify-center text-slate-600 hover:text-slate-900 rounded-lg"
+              onClick={() => setActiveNav("overview")}
+              className="lg:hidden shrink-0 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+              aria-label="SocialFlow Home"
             >
-              <Menu className="w-5 h-5" />
+              <img
+                src={STUDIO_ASSETS.logo}
+                alt="SocialFlow"
+                referrerPolicy="no-referrer"
+                className="w-7 h-7 rounded-lg object-cover ring-1 ring-blue-600/15"
+              />
             </button>
-            <img
-              src={STUDIO_ASSETS.logo}
-              alt="SocialFlow"
-              referrerPolicy="no-referrer"
-              className="lg:hidden w-7 h-7 rounded-lg object-cover shrink-0 ring-1 ring-blue-600/15"
-            />
             <div className="text-sm font-medium text-slate-500 truncate">
-              <span className="hidden sm:inline text-slate-400">{t.brand} / </span>
-              <span className="text-slate-900 font-semibold">{t.nav[activeNav]}</span>
+              <span className="hidden lg:inline text-slate-400">{t.brand} / </span>
+              <span className="text-slate-900 font-semibold text-[15px] lg:text-sm">
+                {t.nav[activeNav]}
+              </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => openMiniCatalogPortal()}
-              title={lang === "vi" ? "Mở Mini-Catalog gắn Bio (?catalog=1)" : "Open Bio Mini-Catalog"}
-              className="hidden md:inline-flex items-center gap-1.5 min-h-[36px] px-2.5 text-xs font-medium text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200/80 border border-slate-200 rounded-lg transition-colors whitespace-nowrap"
-            >
-              <Store className="w-3.5 h-3.5 text-amber-600" />
-              <span>Catalog</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => openOrderTrackerPortal()}
-              title={lang === "vi" ? "Mở Cổng Tra Cứu Đơn Hàng (?track=1)" : "Open Public Order Tracker"}
-              className="hidden lg:inline-flex items-center gap-1.5 min-h-[36px] px-2.5 text-xs font-medium text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200/80 border border-slate-200 rounded-lg transition-colors whitespace-nowrap"
-            >
-              <Truck className="w-3.5 h-3.5 text-blue-600" />
-              <span>{lang === "vi" ? "Tra cứu" : "Track"}</span>
-            </button>
-            {canOpenRoasterMode(currentRole) && (
-              <button
-                type="button"
-                onClick={() => setRoasterModeOpen(true)}
-                title={lang === "vi" ? "Chế độ Xưởng Rang Mobile (ẩn tài chính)" : "Roaster Mobile Mode"}
-                className="hidden xl:inline-flex items-center gap-1.5 min-h-[36px] px-2.5 text-xs font-medium text-orange-800 bg-orange-50 hover:bg-orange-100 border border-orange-200 rounded-lg transition-colors whitespace-nowrap"
-              >
-                <Flame className="w-3.5 h-3.5" />
-                <span>{lang === "vi" ? "Xưởng rang" : "Roastery"}</span>
-              </button>
-            )}
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setCmdOpen(true)}
               aria-label={lang === "vi" ? "Tìm nhanh (Ctrl+K)" : "Quick Search (Ctrl+K)"}
-              className="min-h-[36px] inline-flex items-center gap-2 px-2.5 sm:px-3 text-xs text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200/80 border border-slate-200 rounded-lg transition-colors whitespace-nowrap"
+              className="min-h-[42px] min-w-[42px] lg:min-h-[36px] lg:min-w-0 inline-flex items-center justify-center gap-2 lg:px-3 text-xs text-slate-600 hover:text-slate-900 lg:bg-slate-100 hover:bg-slate-100 lg:hover:bg-slate-200/80 lg:border lg:border-slate-200 rounded-xl lg:rounded-lg transition-colors whitespace-nowrap"
             >
-              <Search className="w-3.5 h-3.5 text-slate-500" />
-              <span className="hidden md:inline">
+              <Search className="w-[18px] h-[18px] lg:w-3.5 lg:h-3.5 text-slate-600 lg:text-slate-500" />
+              <span className="hidden lg:inline">
                 {lang === "vi" ? "Tìm nhanh..." : "Quick search..."}
               </span>
-              <kbd className="hidden sm:inline-block px-1.5 py-0.5 text-[10px] font-mono font-semibold text-slate-500 bg-white border border-slate-200 rounded">
+              <kbd className="hidden xl:inline-block px-1.5 py-0.5 text-[10px] font-mono font-semibold text-slate-500 bg-white border border-slate-200 rounded">
                 Ctrl+K
               </kbd>
             </button>
+
             <button
               type="button"
               onClick={() => setDarkMode((v) => !v)}
@@ -2180,11 +2244,15 @@ export default function App() {
                     : "Switch to Dark Mode"
               }
               aria-label="Toggle dark mode"
-              className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200/80 border border-slate-200 rounded-lg transition-colors"
+              className="hidden lg:inline-flex min-h-[36px] min-w-[36px] items-center justify-center text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200/80 border border-slate-200 rounded-lg transition-colors"
             >
               {darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
             </button>
-            <PWAInstallButton lang={lang} compact />
+
+            <div className="hidden lg:block">
+              <PWAInstallButton lang={lang} compact />
+            </div>
+
             {/* Push Alerts Drawer Trigger */}
             <div className="relative">
               <button
@@ -2194,9 +2262,9 @@ export default function App() {
                   setAlerts((prev) => prev.map((a) => ({ ...a, read: true })));
                 }}
                 aria-label={t.actions.notifications}
-                className="relative min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors"
+                className="relative min-h-[42px] min-w-[42px] lg:min-h-[36px] lg:min-w-[36px] flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-xl lg:rounded-lg transition-colors"
               >
-                <Bell className="w-4 h-4" />
+                <Bell className="w-[18px] h-[18px] lg:w-4 lg:h-4" />
                 {unreadAlertsCount > 0 && (
                   <span className="absolute top-1.5 right-1.5 text-[10px] font-mono font-bold text-white bg-blue-600 rounded-full min-w-[16px] h-4 px-1 flex items-center justify-center">
                     {unreadAlertsCount}
@@ -2205,7 +2273,7 @@ export default function App() {
               </button>
 
               {alertsOpen && (
-                <div className="absolute right-0 mt-2 w-[calc(100vw-28px)] sm:w-80 bg-white border border-slate-200 rounded-2xl shadow-lg overflow-hidden z-40">
+                <div className="absolute right-0 mt-2 w-[calc(100vw-32px)] sm:w-80 bg-white border border-slate-200 rounded-2xl shadow-xl overflow-hidden z-40">
                   <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
                     <span className="text-xs font-semibold text-slate-900">
                       {lang === "vi" ? "Thông báo thời gian thực" : "Real-Time Push Alerts"}
@@ -2233,13 +2301,28 @@ export default function App() {
               )}
             </div>
 
+            {/* Mobile: Crisp Avatar Button; Desktop: Compact Role Pill + Primary CTA */}
             <button
               type="button"
               onClick={() => setAccountModalOpen(true)}
-              className={`min-h-[36px] inline-flex items-center gap-1.5 px-2.5 sm:px-3 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 ${ROLE_META[currentRole].badgeClass}`}
+              aria-label="Account & Role"
+              className="lg:hidden min-h-[42px] min-w-[42px] flex items-center justify-center rounded-xl hover:bg-slate-100 transition-colors"
+            >
+              <img
+                src={user?.photoURL || STUDIO_ASSETS.avatar}
+                alt="Account"
+                referrerPolicy="no-referrer"
+                className="w-7 h-7 rounded-full object-cover ring-1 ring-slate-200"
+              />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setAccountModalOpen(true)}
+              className={`hidden lg:inline-flex min-h-[36px] items-center gap-1.5 px-3 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 ${ROLE_META[currentRole].badgeClass}`}
             >
               <UserCog className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">
+              <span>
                 {activeAccount
                   ? `${activeAccount.displayName.split(" ")[0]} · ${ROLE_META[currentRole].shortVi}`
                   : ROLE_META[currentRole].shortVi}
@@ -2250,18 +2333,17 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setActiveNav("automation")}
-                className="inline-flex items-center gap-1.5 min-h-[36px] lg:min-h-[38px] px-3 sm:px-3.5 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                className="hidden lg:inline-flex items-center gap-1.5 min-h-[36px] px-3.5 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">{t.actions.newCampaign}</span>
-                <span className="sm:hidden">{lang === "vi" ? "Tự chạy" : "Auto"}</span>
+                <span>{t.actions.newCampaign}</span>
               </button>
             )}
           </div>
         </header>
 
         {authError && (
-          <div className="mx-4 sm:mx-6 mt-4 p-3 text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg flex items-center justify-between">
+          <div className="mx-4 sm:mx-6 mt-4 p-3 text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl flex items-center justify-between">
             <span>{authError}</span>
             <button type="button" onClick={() => setAuthError(null)} className="font-medium">
               {lang === "vi" ? "Đóng" : "Dismiss"}
@@ -2269,7 +2351,7 @@ export default function App() {
           </div>
         )}
 
-        <main className="flex-1 p-3.5 sm:p-6 max-w-[1360px] w-full mx-auto pb-28 lg:pb-16">
+        <main className="flex-1 px-4 py-5 sm:p-6 lg:p-7 max-w-[1360px] w-full mx-auto pb-28 lg:pb-16">
           <Suspense fallback={lazyFallback}>
             {activeNav === "overview" && (
               <OverviewView
@@ -2459,45 +2541,59 @@ export default function App() {
         </div>
       )}
 
-      {/* Fixed Mobile Bottom Tab Bar (56px height, Natural Thumb Reach Zone) */}
+      {/* Fixed Mobile Bottom Tab Bar (Safe-Area Aware, Thumb-Zone Ergonomic) */}
       <nav
         aria-label="Mobile navigation"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-30 h-14 bg-white/95 backdrop-blur-md border-t border-slate-200 flex items-center justify-around"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-safe"
       >
-        {mobilePrimaryTabs.map((tab) => {
-          const Icon = tab.icon;
-          const active = activeNav === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onTouchStart={() => prefetchSection(tab.id)}
-              onClick={() => setActiveNav(tab.id)}
-              className={`flex-1 min-h-[44px] h-full flex flex-col items-center justify-center gap-0.5 transition-colors ${
-                active ? "text-blue-600" : "text-slate-500"
-              }`}
-            >
-              <Icon className="w-5 h-5" />
-              <span className="text-[10px] font-medium tracking-tight leading-none whitespace-nowrap">
-                {tab.shortLabel}
-              </span>
-            </button>
-          );
-        })}
-        <button
-          type="button"
-          onClick={() => setMobileMenuOpen(true)}
-          className={`flex-1 min-h-[44px] h-full flex flex-col items-center justify-center gap-0.5 transition-colors ${
-            ["automation", "connections", "analytics", "security-cloud", "admin-cms"].includes(activeNav)
-              ? "text-blue-600"
-              : "text-slate-500"
-          }`}
-        >
-          <MoreHorizontal className="w-5 h-5" />
-          <span className="text-[10px] font-medium tracking-tight leading-none whitespace-nowrap">
-            {lang === "vi" ? "Thêm" : "More"}
-          </span>
-        </button>
+        <div className="h-[60px] flex items-center justify-around px-1">
+          {mobilePrimaryTabs.map((tab) => {
+            const Icon = tab.icon;
+            const active = activeNav === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onTouchStart={() => prefetchSection(tab.id)}
+                onClick={() => setActiveNav(tab.id)}
+                className={`relative flex-1 min-h-[48px] h-full flex flex-col items-center justify-center gap-1 transition-colors ${
+                  active ? "text-blue-600" : "text-slate-500"
+                }`}
+              >
+                {active && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-0.5 rounded-full bg-blue-600"
+                  />
+                )}
+                <Icon className="w-[21px] h-[21px]" />
+                <span className="text-[11px] font-medium tracking-tight leading-none whitespace-nowrap">
+                  {tab.shortLabel}
+                </span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(true)}
+            className={`relative flex-1 min-h-[48px] h-full flex flex-col items-center justify-center gap-1 transition-colors ${
+              ["automation", "connections", "analytics", "security-cloud", "admin-cms"].includes(activeNav)
+                ? "text-blue-600"
+                : "text-slate-500"
+            }`}
+          >
+            {["automation", "connections", "analytics", "security-cloud", "admin-cms"].includes(activeNav) && (
+              <span
+                aria-hidden="true"
+                className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-0.5 rounded-full bg-blue-600"
+              />
+            )}
+            <MoreHorizontal className="w-[21px] h-[21px]" />
+            <span className="text-[11px] font-medium tracking-tight leading-none whitespace-nowrap">
+              {lang === "vi" ? "Thêm" : "More"}
+            </span>
+          </button>
+        </div>
       </nav>
 
       <AccountAuthModal

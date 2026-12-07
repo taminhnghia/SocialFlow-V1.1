@@ -408,7 +408,7 @@ export function SchedulerView({
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">{t.heading}</h1>
           <p className="mt-1 text-sm text-slate-600">{t.subtitle}</p>
         </div>
-        <div className="flex items-center p-1 bg-slate-100 rounded-xl self-start overflow-x-auto max-w-full">
+        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl self-start overflow-x-auto no-scrollbar max-w-full">
           {[
             { id: "fanpages", label: lang === "vi" ? `Fanpage (${fanpages.length})` : `Pages (${fanpages.length})` },
             { id: "schedule", label: lang === "vi" ? "Lịch & Soi Bài" : "Schedule & Audit" },
@@ -434,7 +434,7 @@ export function SchedulerView({
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id as typeof activeTab)}
-              className={`min-h-[38px] px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+              className={`min-h-[40px] px-3.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
                 activeTab === tab.id
                   ? "bg-white text-slate-900 shadow-xs"
                   : "text-slate-600 hover:text-slate-900"
@@ -520,8 +520,73 @@ export function SchedulerView({
             </form>
           )}
 
-          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-            <div className="overflow-x-auto">
+          <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+            {/* Mobile Stacked Cards (no horizontal table squeeze) */}
+            <div className="divide-y divide-slate-100 md:hidden">
+              {fanpages.map((page) => (
+                <div key={page.id} className="p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-slate-900 truncate">
+                        {page.name}
+                      </div>
+                      <div className="text-xs text-slate-500 mt-0.5 truncate">
+                        {page.platform} · {page.handle}
+                      </div>
+                    </div>
+                    <span className="text-xs font-mono tabular-nums font-semibold text-emerald-700 shrink-0">
+                      {page.safetyScore}% {lang === "vi" ? "an toàn" : "safe"}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-4 text-xs text-slate-600 font-mono tabular-nums">
+                    <span>{page.followers.toLocaleString("vi-VN")} follow</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{page.dailyViews.toLocaleString("vi-VN")} view/ngày</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onToggleFanpageFlag(page.id, "crossShareEnabled")}
+                      className={`min-h-[40px] px-3 text-xs font-medium rounded-xl border transition-colors ${
+                        page.crossShareEnabled
+                          ? "bg-blue-50 border-blue-200 text-blue-700"
+                          : "bg-slate-50 border-slate-200 text-slate-500"
+                      }`}
+                    >
+                      {lang === "vi" ? "Kéo chéo: " : "Cross: "}
+                      {page.crossShareEnabled
+                        ? lang === "vi"
+                          ? "Bật"
+                          : "On"
+                        : lang === "vi"
+                          ? "Tắt"
+                          : "Off"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onToggleFanpageFlag(page.id, "autoInteractEnabled")}
+                      className={`min-h-[40px] px-3 text-xs font-medium rounded-xl border transition-colors ${
+                        page.autoInteractEnabled
+                          ? "bg-emerald-50 border-emerald-200 text-emerald-700"
+                          : "bg-slate-50 border-slate-200 text-slate-500"
+                      }`}
+                    >
+                      {lang === "vi" ? "Tương tác: " : "Engage: "}
+                      {page.autoInteractEnabled
+                        ? lang === "vi"
+                          ? "Tự động"
+                          : "Auto"
+                        : lang === "vi"
+                          ? "Thủ công"
+                          : "Manual"}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop Matrix Table */}
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-slate-200 text-xs text-slate-500">

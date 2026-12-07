@@ -486,8 +486,8 @@ export function AutomationView({
         </div>
       </div>
 
-      {/* Touch-Friendly Segmented Tabs (min-h-[44px]) */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1 p-1 bg-slate-100 rounded-2xl">
+      {/* Single-Row Touch-Scrollable Tabs (saves vertical space on mobile) */}
+      <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl overflow-x-auto no-scrollbar">
         {[
           {
             id: "full-funnel",
@@ -518,7 +518,7 @@ export function AutomationView({
             key={tab.id}
             type="button"
             onClick={() => setActiveTab(tab.id as typeof activeTab)}
-            className={`min-h-[44px] px-2 sm:px-3 text-xs sm:text-sm font-medium rounded-xl transition-colors whitespace-nowrap truncate ${
+            className={`min-h-[42px] px-3.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
               activeTab === tab.id
                 ? "bg-white text-slate-900 shadow-xs"
                 : "text-slate-600 hover:text-slate-900"
