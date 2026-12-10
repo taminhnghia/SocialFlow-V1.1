@@ -6,6 +6,11 @@ import {
   PINNED_TOOLS_EVENT,
   togglePinnedToolId,
 } from "../utils/pinnedTools";
+import {
+  getWorkspacePresetMeta,
+  loadWorkspacePresetId,
+  WORKSPACE_PRESET_EVENT,
+} from "../utils/workspacePresets";
 
 export interface GroupedTabItem {
   id: string;
@@ -38,12 +43,22 @@ export function GroupedTabBar({
   onSelectTab,
 }: GroupedTabBarProps) {
   const [pinnedIds, setPinnedIds] = useState<string[]>(() => loadPinnedToolIds());
-  const [selectedGroup, setSelectedGroup] = useState<string>("all");
+  const [selectedGroup, setSelectedGroup] = useState<string>(() =>
+    getWorkspacePresetMeta(loadWorkspacePresetId()).focusPinnedByDefault ? "pinned" : "all",
+  );
 
   useEffect(() => {
-    const sync = () => setPinnedIds(loadPinnedToolIds());
-    window.addEventListener(PINNED_TOOLS_EVENT, sync);
-    return () => window.removeEventListener(PINNED_TOOLS_EVENT, sync);
+    const syncPins = () => setPinnedIds(loadPinnedToolIds());
+    const syncPreset = () => {
+      const meta = getWorkspacePresetMeta(loadWorkspacePresetId());
+      setSelectedGroup(meta.focusPinnedByDefault ? "pinned" : "all");
+    };
+    window.addEventListener(PINNED_TOOLS_EVENT, syncPins);
+    window.addEventListener(WORKSPACE_PRESET_EVENT, syncPreset);
+    return () => {
+      window.removeEventListener(PINNED_TOOLS_EVENT, syncPins);
+      window.removeEventListener(WORKSPACE_PRESET_EVENT, syncPreset);
+    };
   }, []);
 
   const sectionPinnedTabIds = useMemo(() => {
@@ -58,7 +73,7 @@ export function GroupedTabBar({
 
   const visibleTabs = useMemo(() => {
     if (selectedGroup === "pinned") {
-      const pinnedList = tabs.filter((t) => sectionPinnedTabIds.has(t.id));
+      const pinnedList = tabs.filter((t) => sectionPinnedTabIds.has(t.id) || t.id === activeTab);
       return pinnedList.length > 0 ? pinnedList : tabs.slice(0, 5);
     }
     if (selectedGroup === "all") {

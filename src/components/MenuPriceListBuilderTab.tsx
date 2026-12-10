@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Download, FileSpreadsheet, Plus, QrCode, Trash2 } from "lucide-react";
 import type { Language } from "../types/app";
 import { BRAND_UPDATED_EVENT, loadWhiteLabelBrandConfig } from "../utils/brandConfig";
+import { MENU_HANDOFF_EVENT, MENU_HANDOFF_KEY } from "../utils/crossToolBridge";
 import { formatVnd, loadProductCatalog } from "../utils/productCatalog";
 import { renderVietQrDataUrl } from "../utils/vietQrGenerator";
 
@@ -111,6 +112,28 @@ export function MenuPriceListBuilderTab({ lang }: MenuPriceListBuilderTabProps) 
     };
     window.addEventListener(BRAND_UPDATED_EVENT, sync);
     return () => window.removeEventListener(BRAND_UPDATED_EVENT, sync);
+  }, []);
+
+  useEffect(() => {
+    const consumeHandoff = () => {
+      try {
+        const raw = window.localStorage.getItem(MENU_HANDOFF_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw) as MenuLineItem;
+        if (!parsed?.name) return;
+        window.localStorage.removeItem(MENU_HANDOFF_KEY);
+        setItems((prev) => {
+          if (prev.some((x) => x.id === parsed.id)) return prev;
+          return [parsed, ...prev].slice(0, 10);
+        });
+        setMenuTitle("FLASH SALE XẢ KHO HÔM NAY");
+      } catch {
+        // ignore
+      }
+    };
+    consumeHandoff();
+    window.addEventListener(MENU_HANDOFF_EVENT, consumeHandoff);
+    return () => window.removeEventListener(MENU_HANDOFF_EVENT, consumeHandoff);
   }, []);
 
   useEffect(() => {

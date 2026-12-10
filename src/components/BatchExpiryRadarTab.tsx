@@ -1,6 +1,17 @@
 import React, { useMemo, useState } from "react";
-import { AlertTriangle, Check, Copy, Download, PackageCheck, Plus, Trash2 } from "lucide-react";
+import {
+  AlertTriangle,
+  Check,
+  Copy,
+  Download,
+  FileSpreadsheet,
+  Film,
+  PackageCheck,
+  Plus,
+  Trash2,
+} from "lucide-react";
 import type { Language } from "../types/app";
+import { handoffExpiryBatchToMenu, handoffExpiryBatchToVideo } from "../utils/crossToolBridge";
 import { formatVnd, loadProductCatalog } from "../utils/productCatalog";
 
 interface BatchExpiryRadarTabProps {
@@ -449,6 +460,44 @@ export function BatchExpiryRadarTab({ lang }: BatchExpiryRadarTabProps) {
                           <Copy className="w-3 h-3" />
                         )}
                         <span>{copiedId === b.id ? "Đã copy bài" : "Bài Flash Sale"}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handoffExpiryBatchToVideo({
+                            productName: b.productName,
+                            batchCode: b.batchCode,
+                            expiryDate: b.expDate,
+                            remainingQty: b.qtyRemaining,
+                            unit: "sp",
+                            unitCostVnd: b.unitCostVnd,
+                            discountPct: b.level === "urgent" ? 40 : 25,
+                          })
+                        }
+                        title="Đẩy thẳng kịch bản xả kho sang Tạo Video Nội Bộ"
+                        className="min-h-[34px] inline-flex items-center gap-1 px-2 text-[11px] font-medium text-blue-700 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 rounded-md"
+                      >
+                        <Film className="w-3 h-3" />
+                        <span>Video</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const disc = b.level === "urgent" ? 40 : 25;
+                          const clearancePrice =
+                            Math.max(10_000, Math.round((b.unitCostVnd * 1.15) / 1000) * 1000);
+                          handoffExpiryBatchToMenu({
+                            productName: b.productName,
+                            unit: "Gói",
+                            clearancePriceVnd: clearancePrice,
+                            discountPct: disc,
+                          });
+                        }}
+                        title="Thêm sản phẩm giảm giá xả kho lên đầu Bảng Giá VietQR"
+                        className="min-h-[34px] inline-flex items-center gap-1 px-2 text-[11px] font-medium text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 rounded-md"
+                      >
+                        <FileSpreadsheet className="w-3 h-3" />
+                        <span>Bảng Giá</span>
                       </button>
                       <button
                         type="button"

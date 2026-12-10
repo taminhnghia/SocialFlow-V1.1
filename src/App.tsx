@@ -21,6 +21,7 @@ import {
   BookOpen,
   CalendarClock,
   CheckCircle2,
+  ClipboardCopy,
   Cloud,
   CloudOff,
   Cpu,
@@ -39,6 +40,7 @@ import {
   RotateCcw,
   Search,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Store,
   Sun,
@@ -46,6 +48,7 @@ import {
   Type,
   UserCog,
   Users,
+  Wallet,
   X,
   Zap,
 } from "lucide-react";
@@ -63,6 +66,7 @@ import {
   type WhiteLabelBrandConfig,
 } from "./utils/brandConfig";
 import { mapSaaSPlanIdToCreditTier } from "./utils/creditsRateLimit";
+import { CROSS_JUMP_EVENT, type CrossJumpPayload } from "./utils/crossToolBridge";
 import {
   applyFontScaleToDom,
   loadFontScale,
@@ -78,6 +82,15 @@ const BackupRestoreModal = lazy(() =>
 );
 const ExecutiveReportModal = lazy(() =>
   import("./components/ExecutiveReportModal").then((m) => ({ default: m.ExecutiveReportModal })),
+);
+const WorkspacePresetModal = lazy(() =>
+  import("./components/WorkspacePresetModal").then((m) => ({ default: m.WorkspacePresetModal })),
+);
+const MiniCashbookModal = lazy(() =>
+  import("./components/MiniCashbookModal").then((m) => ({ default: m.MiniCashbookModal })),
+);
+const QuickSnippetsDrawer = lazy(() =>
+  import("./components/QuickSnippetsDrawer").then((m) => ({ default: m.QuickSnippetsDrawer })),
 );
 
 // Code-split heavy views & portals via React.lazy for fast initial load
@@ -419,6 +432,9 @@ export default function App() {
   const [brandKitOpen, setBrandKitOpen] = useState(false);
   const [backupOpen, setBackupOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
+  const [presetsOpen, setPresetsOpen] = useState(false);
+  const [cashbookOpen, setCashbookOpen] = useState(false);
+  const [snippetsOpen, setSnippetsOpen] = useState(false);
   const [backupNeedsReminder, setBackupNeedsReminder] = useState<boolean>(
     () => getBackupHealth().needsReminder,
   );
@@ -431,6 +447,19 @@ export default function App() {
     const syncBackup = () => setBackupNeedsReminder(getBackupHealth().needsReminder);
     window.addEventListener(BACKUP_EVENT, syncBackup);
     return () => window.removeEventListener(BACKUP_EVENT, syncBackup);
+  }, []);
+
+  useEffect(() => {
+    const onCrossJump = (evt: Event) => {
+      const detail = (evt as CustomEvent<CrossJumpPayload>).detail;
+      if (!detail?.section) return;
+      handleDeepJump(detail.section, detail.subTab);
+      if (detail.toast) {
+        showToast(detail.toast);
+      }
+    };
+    window.addEventListener(CROSS_JUMP_EVENT, onCrossJump);
+    return () => window.removeEventListener(CROSS_JUMP_EVENT, onCrossJump);
   }, []);
 
   const handleToggleFontScale = () => {
@@ -2931,6 +2960,36 @@ export default function App() {
 
             <button
               type="button"
+              onClick={() => setSnippetsOpen(true)}
+              title={lang === "vi" ? "Kho Mẫu Copy nhanh Zalo/FB" : "Quick Copy Snippets"}
+              aria-label="Quick Snippets"
+              className="hidden xl:inline-flex min-h-[36px] min-w-[36px] items-center justify-center text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200/80 border border-slate-200 rounded-lg transition-colors"
+            >
+              <ClipboardCopy className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setCashbookOpen(true)}
+              title={lang === "vi" ? "Sổ Thu – Chi & Dòng tiền thực" : "Daily Cashbook"}
+              aria-label="Mini Cashbook"
+              className="hidden xl:inline-flex min-h-[36px] min-w-[36px] items-center justify-center text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200/80 border border-slate-200 rounded-lg transition-colors"
+            >
+              <Wallet className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setPresetsOpen(true)}
+              title={lang === "vi" ? "Chế độ gọn theo vai trò (Lẻ / Sỉ / Creator)" : "Workspace Presets"}
+              aria-label="Workspace Presets"
+              className="hidden xl:inline-flex min-h-[36px] min-w-[36px] items-center justify-center text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200/80 border border-slate-200 rounded-lg transition-colors"
+            >
+              <SlidersHorizontal className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
               onClick={() => setBrandKitOpen(true)}
               title={lang === "vi" ? "Brand Kit dùng chung toàn app" : "Shared Brand Kit"}
               aria-label="Brand Kit"
@@ -3688,6 +3747,9 @@ export default function App() {
         onOpenBackup={() => setBackupOpen(true)}
         onOpenExecutiveReport={() => setReportOpen(true)}
         onToggleFontScale={handleToggleFontScale}
+        onOpenWorkspacePresets={() => setPresetsOpen(true)}
+        onOpenCashbook={() => setCashbookOpen(true)}
+        onOpenSnippets={() => setSnippetsOpen(true)}
         onOpenSaaSLanding={() => setLandingOverlayOpen(true)}
         onExportCeoWord={() => {
           void exportCeoMonthlyReportWord(persona.name);
@@ -3744,6 +3806,39 @@ export default function App() {
             onClose={() => setReportOpen(false)}
           />
         )}
+        {presetsOpen && (
+          <WorkspacePresetModal
+            open={presetsOpen}
+            lang={lang}
+            onClose={() => setPresetsOpen(false)}
+            onApplied={(meta) => {
+              showToast(
+                lang === "vi"
+                  ? `Đã chuyển sang chế độ "${meta.nameVi}" — các công cụ trọng tâm đã được ghim gọn lên đầu!`
+                  : `Switched to "${meta.nameEn}" mode!`,
+              );
+            }}
+          />
+        )}
+        {cashbookOpen && (
+          <MiniCashbookModal
+            open={cashbookOpen}
+            lang={lang}
+            onClose={() => setCashbookOpen(false)}
+          />
+        )}
+        {snippetsOpen && (
+          <QuickSnippetsDrawer
+            open={snippetsOpen}
+            lang={lang}
+            onClose={() => setSnippetsOpen(false)}
+            onCopied={(title) => {
+              showToast(
+                lang === "vi" ? `Đã copy mẫu: ${title}` : `Copied snippet: ${title}`,
+              );
+            }}
+          />
+        )}
       </Suspense>
 
       <MobileQuickFab
@@ -3753,6 +3848,9 @@ export default function App() {
         onOpenBrandKit={() => setBrandKitOpen(true)}
         onOpenBackup={() => setBackupOpen(true)}
         onOpenReport={() => setReportOpen(true)}
+        onOpenCashbook={() => setCashbookOpen(true)}
+        onOpenSnippets={() => setSnippetsOpen(true)}
+        onOpenPresets={() => setPresetsOpen(true)}
       />
       <OfflineIndicator lang={lang} />
       <SupportChatWidget lang={lang} personaName={persona.name} />

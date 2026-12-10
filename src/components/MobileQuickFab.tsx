@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import {
+  ClipboardCopy,
   FileBarChart2,
   Film,
   HardDriveDownload,
@@ -7,6 +8,8 @@ import {
   Plus,
   Receipt,
   ShoppingBag,
+  SlidersHorizontal,
+  Wallet,
   X,
 } from "lucide-react";
 import type { Language, NavSection } from "../types/app";
@@ -18,6 +21,9 @@ interface MobileQuickFabProps {
   onOpenBrandKit: () => void;
   onOpenBackup: () => void;
   onOpenReport: () => void;
+  onOpenCashbook: () => void;
+  onOpenSnippets: () => void;
+  onOpenPresets: () => void;
 }
 
 export function MobileQuickFab({
@@ -27,6 +33,9 @@ export function MobileQuickFab({
   onOpenBrandKit,
   onOpenBackup,
   onOpenReport,
+  onOpenCashbook,
+  onOpenSnippets,
+  onOpenPresets,
 }: MobileQuickFabProps) {
   const [open, setOpen] = useState(false);
 
@@ -51,6 +60,27 @@ export function MobileQuickFab({
       icon: Film,
       tone: "bg-blue-600 text-white",
       onClick: () => onDeepJump("ai-studio", "video-studio"),
+    },
+    {
+      id: "snippets",
+      label: lang === "vi" ? "Mẫu Copy nhanh Zalo" : "Quick Copy Snippets",
+      icon: ClipboardCopy,
+      tone: "bg-sky-600 text-white",
+      onClick: onOpenSnippets,
+    },
+    {
+      id: "cashbook",
+      label: lang === "vi" ? "Ghi Thu – Chi nhanh" : "Daily Cashbook",
+      icon: Wallet,
+      tone: "bg-emerald-700 text-white",
+      onClick: onOpenCashbook,
+    },
+    {
+      id: "presets",
+      label: lang === "vi" ? "Chế độ gọn theo ngành" : "Workspace Preset",
+      icon: SlidersHorizontal,
+      tone: "bg-violet-600 text-white",
+      onClick: onOpenPresets,
     },
     {
       id: "report",

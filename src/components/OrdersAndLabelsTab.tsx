@@ -35,6 +35,7 @@ import {
   parseVietnameseVoiceOrder,
 } from "../utils/ceoReportsAndForecast";
 import { printBatchOrdersThermal, type BatchPrintFormat } from "../utils/batchThermalPrint";
+import { handoffOrderToReceivables, requestCrossJump } from "../utils/crossToolBridge";
 import { apiFetch } from "../utils/localApiRouter";
 import {
   computeOrderNetProfitVnd,
@@ -1552,6 +1553,31 @@ export function OrdersAndLabelsTab({
                         <CreditCard className="w-3.5 h-3.5 text-emerald-600" />
                         <span>{lang === "vi" ? "QR VietQR" : "VietQR"}</span>
                       </button>
+
+                      {order.paymentStatus !== "paid" && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const res = handoffOrderToReceivables({
+                              orderCode: order.orderCode,
+                              customerName: order.customerName,
+                              customerPhone: order.customerPhone,
+                              totalAmountVnd: order.totalVnd,
+                              note: `Đơn ${order.orderCode} · ${order.productName} (${order.qty} ${order.unit})`,
+                            });
+                            requestCrossJump({
+                              section: "network-crm",
+                              subTab: "b2b-receivables",
+                              toast: res.added
+                                ? `Đã đẩy đơn ${res.invoiceCode} sang Công nợ B2B!`
+                                : `Đơn ${res.invoiceCode} đã có trong sổ Công nợ B2B.`,
+                            });
+                          }}
+                          className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg whitespace-nowrap"
+                        >
+                          <span>{lang === "vi" ? "Đẩy Công Nợ →" : "To Receivables →"}</span>
+                        </button>
+                      )}
 
                       {!order.trackingCode && order.status !== "completed" && (
                         <button

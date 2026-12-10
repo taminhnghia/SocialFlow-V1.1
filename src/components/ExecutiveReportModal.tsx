@@ -14,6 +14,7 @@ import type {
   ScheduledPost,
 } from "../types/app";
 import { BRAND_ACCENT_META, loadWhiteLabelBrandConfig } from "../utils/brandConfig";
+import { summarizeCashbook } from "../utils/miniCashbook";
 
 interface ExecutiveReportModalProps {
   open: boolean;
@@ -43,6 +44,9 @@ interface ReportMetrics {
   staffTargetRevenue: number;
   activeCampaignName: string;
   activeCampaignProgress: number;
+  cashIn: number;
+  cashOut: number;
+  cashNet: number;
 }
 
 function formatVndShort(amount: number): string {
@@ -100,14 +104,23 @@ export function ExecutiveReportModal({
       : 0;
 
     const receivables = readJsonSafe<
-      Array<{ totalAmount?: number; paidAmount?: number; dueDate?: string; status?: string }>
+      Array<{
+        totalVnd?: number;
+        paidVnd?: number;
+        totalAmount?: number;
+        paidAmount?: number;
+        dueDate?: string;
+        status?: string;
+      }>
     >("socialflow_b2b_receivables_v1", []);
     let receivablesUnpaid = 0;
     let receivablesOverdueCount = 0;
     const todayMs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
     if (Array.isArray(receivables)) {
       for (const r of receivables) {
-        const unpaid = Math.max(0, Number(r.totalAmount || 0) - Number(r.paidAmount || 0));
+        const total = Number(r.totalVnd ?? r.totalAmount ?? 0);
+        const paid = Number(r.paidVnd ?? r.paidAmount ?? 0);
+        const unpaid = Math.max(0, total - paid);
         if (unpaid > 0 && r.status !== "paid") {
           receivablesUnpaid += unpaid;
           const dueMs = r.dueDate ? Date.parse(r.dueDate) : NaN;
@@ -118,15 +131,21 @@ export function ExecutiveReportModal({
       }
     }
 
-    const batches = readJsonSafe<Array<{ expiryDate?: string; remainingQty?: number }>>(
-      "socialflow_batch_expiry_v1",
-      [],
-    );
+    const batches = readJsonSafe<
+      Array<{
+        expDate?: string;
+        expiryDate?: string;
+        qtyRemaining?: number;
+        remainingQty?: number;
+      }>
+    >("socialflow_batch_expiry_v1", []);
     let expiringSoonCount = 0;
     if (Array.isArray(batches)) {
       for (const b of batches) {
-        if ((b.remainingQty ?? 1) <= 0 || !b.expiryDate) continue;
-        const diffDays = Math.ceil((Date.parse(b.expiryDate) - todayMs) / (1000 * 60 * 60 * 24));
+        const qty = b.qtyRemaining ?? b.remainingQty ?? 1;
+        const exp = b.expDate || b.expiryDate;
+        if (qty <= 0 || !exp) continue;
+        const diffDays = Math.ceil((Date.parse(exp) - todayMs) / (1000 * 60 * 60 * 24));
         if (Number.isFinite(diffDays) && diffDays <= 30) expiringSoonCount += 1;
       }
     }
@@ -149,6 +168,7 @@ export function ExecutiveReportModal({
         : 0;
 
     const daysMult = period === "week" ? 7 : 30;
+    const cashSummary = summarizeCashbook(daysMult);
     return {
       periodLabel:
         period === "week"
@@ -175,6 +195,9 @@ export function ExecutiveReportModal({
       staffTargetRevenue,
       activeCampaignName: activeCamp?.name || "Chưa tạo chiến dịch Mega-Sale",
       activeCampaignProgress: campProgress,
+      cashIn: cashSummary.totalIn,
+      cashOut: cashSummary.totalOut,
+      cashNet: cashSummary.netBalance,
     };
   }, [fanpages, posts, contacts, period, lang, open]);
 
@@ -199,6 +222,7 @@ export function ExecutiveReportModal({
       `• KPI Doanh số đội ngũ: ${formatVndShort(metrics.staffActualRevenue)} / ${formatVndShort(metrics.staffTargetRevenue)} (${staffPct}%)`,
       ``,
       `⚠️ Vận hành & Dòng tiền:`,
+      `• Sổ Thu–Chi thực: Thu +${formatVndShort(metrics.cashIn)} | Chi -${formatVndShort(metrics.cashOut)} | Ròng ${metrics.cashNet >= 0 ? "+" : "-"}${formatVndShort(Math.abs(metrics.cashNet))}`,
       `• Công nợ B2B chưa thu: ${formatVndShort(metrics.receivablesUnpaid)} (${metrics.receivablesOverdueCount} khoản quá hạn)`,
       `• Lô hàng cận date (≤30 ngày): ${metrics.expiringSoonCount} lô cần đẩy xả`,
       `• Chiến dịch: ${metrics.activeCampaignName} (${metrics.activeCampaignProgress}% tiến độ)`,
@@ -344,9 +368,12 @@ export function ExecutiveReportModal({
 
     const rows = [
       ["Nội dung đa kênh", `${metrics.publishedPosts} bài đã đăng  •  ${metrics.pendingPosts} bài đang chờ lịch`],
+      [
+        "Sổ Thu – Chi thực tế",
+        `Thu +${formatVndShort(metrics.cashIn)}  •  Chi -${formatVndShort(metrics.cashOut)}  •  Ròng ${metrics.cashNet >= 0 ? "+" : "-"}${formatVndShort(Math.abs(metrics.cashNet))}`,
+      ],
       ["Kho lô hàng cận date (≤30 ngày)", `${metrics.expiringSoonCount} lô hàng cần ưu tiên đẩy combo/xả kho`],
       ["Chiến dịch Mega-Sale trọng điểm", `${metrics.activeCampaignName} (${metrics.activeCampaignProgress}% hoàn tất)`],
-      ["Kênh liên hệ thương hiệu", `${brand.websiteUrl || "—"}  •  ${brand.address || "—"}`],
     ];
     let ry = 856;
     for (const [k, v] of rows) {
@@ -446,6 +473,7 @@ export function ExecutiveReportModal({
     <div class="card"><div class="k">KPI Doanh số đội ngũ</div><div class="v">${staffPct}% mục tiêu</div><div class="sub">${formatVndShort(metrics.staffActualRevenue)} / ${formatVndShort(metrics.staffTargetRevenue)}</div></div>
   </div>
   <table>
+    <tr><td><b>Sổ Thu – Chi thực tế</b></td><td>Thu +${formatVndShort(metrics.cashIn)} · Chi -${formatVndShort(metrics.cashOut)} · <b>Ròng ${metrics.cashNet >= 0 ? "+" : "-"}${formatVndShort(Math.abs(metrics.cashNet))}</b></td></tr>
     <tr><td><b>Nội dung đã đăng / chờ lịch</b></td><td>${metrics.publishedPosts} đã đăng · ${metrics.pendingPosts} chờ lịch</td></tr>
     <tr><td><b>Lô hàng cận date (≤30 ngày)</b></td><td>${metrics.expiringSoonCount} lô hàng cần ưu tiên xả</td></tr>
     <tr><td><b>Chiến dịch Mega-Sale</b></td><td>${metrics.activeCampaignName} (${metrics.activeCampaignProgress}% tiến độ)</td></tr>
@@ -645,6 +673,22 @@ export function ExecutiveReportModal({
               </div>
 
               <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+                <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+                  <span className="text-slate-500 dark:text-slate-400">
+                    {lang === "vi" ? "Sổ Thu – Chi thực (Mini Cashbook)" : "Real Net Cashflow"}
+                  </span>
+                  <span
+                    className={`font-bold font-mono tabular-nums ${
+                      metrics.cashNet >= 0
+                        ? "text-emerald-700 dark:text-emerald-400"
+                        : "text-red-600 dark:text-red-400"
+                    }`}
+                  >
+                    Thu +{formatVndShort(metrics.cashIn)} · Chi -{formatVndShort(metrics.cashOut)} · Ròng{" "}
+                    {metrics.cashNet >= 0 ? "+" : "-"}
+                    {formatVndShort(Math.abs(metrics.cashNet))}
+                  </span>
+                </div>
                 <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
                   <span className="text-slate-500 dark:text-slate-400">
                     {lang === "vi" ? "Nội dung đa kênh" : "Content status"}

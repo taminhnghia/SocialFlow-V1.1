@@ -8,6 +8,7 @@ import {
   Calculator,
   CalendarDays,
   CheckSquare,
+  ClipboardCopy,
   ClipboardList,
   Crown,
   FileBarChart2,
@@ -30,6 +31,7 @@ import {
   Repeat,
   Search,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Star,
   Store,
@@ -72,6 +74,9 @@ interface CommandPaletteModalProps {
   onOpenBackup?: () => void;
   onOpenExecutiveReport?: () => void;
   onToggleFontScale?: () => void;
+  onOpenWorkspacePresets?: () => void;
+  onOpenCashbook?: () => void;
+  onOpenSnippets?: () => void;
   onExportCeoWord?: () => void;
   onExportCeoPdf?: () => void;
   onExportCeoExcel?: () => void;
@@ -112,6 +117,9 @@ export function CommandPaletteModal({
   onOpenBackup,
   onOpenExecutiveReport,
   onToggleFontScale,
+  onOpenWorkspacePresets,
+  onOpenCashbook,
+  onOpenSnippets,
   onExportCeoWord,
   onExportCeoPdf,
   onExportCeoExcel,
@@ -823,6 +831,54 @@ export function CommandPaletteModal({
               action: () => {
                 onClose();
                 onRestoreDailySnapshot();
+              },
+            },
+          ]
+        : []),
+      ...(onOpenWorkspacePresets
+        ? [
+            {
+              id: "tool-workspace-presets",
+              group: lang === "vi" ? "Tiện ích toàn app" : "App-Wide Utilities",
+              title: lang === "vi" ? "Chế Độ Gọn Theo Vai Trò (Shop Lẻ / Sỉ B2B / Creator)" : "Focused Workspace Mode",
+              subtitle: "Tự ghim sẵn 6–8 công cụ trọng tâm & thu gọn tab phụ cho nhân viên dễ thao tác",
+              keywords: "che do gon preset vai tro shop le ban si b2b creator an tab focus",
+              icon: SlidersHorizontal,
+              action: () => {
+                onClose();
+                onOpenWorkspacePresets();
+              },
+            },
+          ]
+        : []),
+      ...(onOpenCashbook
+        ? [
+            {
+              id: "tool-mini-cashbook",
+              group: lang === "vi" ? "Tiện ích toàn app" : "App-Wide Utilities",
+              title: lang === "vi" ? "Sổ Thu – Chi & Dòng Tiền Thực Hằng Ngày (Mini Cashbook)" : "Daily Income & Expense Cashbook",
+              subtitle: "Ghi nhanh nạp Ads, bao bì, ship, thu đơn · Tự cộng vào Báo cáo tuần/tháng",
+              keywords: "so thu chi cashbook dong tien thuc nap ads bao bi bu ship tien mat loi nhuan",
+              icon: Wallet,
+              action: () => {
+                onClose();
+                onOpenCashbook();
+              },
+            },
+          ]
+        : []),
+      ...(onOpenSnippets
+        ? [
+            {
+              id: "tool-quick-snippets",
+              group: lang === "vi" ? "Tiện ích toàn app" : "App-Wide Utilities",
+              title: lang === "vi" ? "Ngăn Kéo Mẫu Copy Nhanh Zalo / Messenger" : "Quick Copy Snippets Drawer",
+              subtitle: "Copy 1 chạm số tài khoản VietQR, địa chỉ, chính sách ship & mẫu xin 5 sao",
+              keywords: "mau copy nhanh snippet zalo messenger stk vietqr chinh sach ship 5 sao",
+              icon: ClipboardCopy,
+              action: () => {
+                onClose();
+                onOpenSnippets();
               },
             },
           ]

@@ -65,6 +65,9 @@ const SHARED_PRODUCTION_KEYS = [
   "socialflow_pinned_tools_v1",
   "socialflow_last_backup_at_v1",
   "socialflow_font_scale_v1",
+  "socialflow_workspace_preset_v1",
+  "socialflow_cashbook_v1",
+  "socialflow_quick_snippets_v1",
 ];
 
 function getVaultKeysForNamespace(namespace: string): string[] {
