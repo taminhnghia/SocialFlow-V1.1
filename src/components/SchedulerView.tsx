@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { lazy, Suspense, useEffect, useState } from "react";
 import {
   CalendarClock,
   CalendarDays,
@@ -39,9 +39,32 @@ import {
   dispatchLivePublish,
   getAutoPublishConfig,
 } from "../utils/publishBridge";
-import { AbHeadlineLabTab } from "./AbHeadlineLabTab";
-import { SeasonalCampaignsTab } from "./SeasonalCampaignsTab";
-import { WeeklyCalendarBoard } from "./WeeklyCalendarBoard";
+import { GroupedTabBar } from "./GroupedTabBar";
+
+const AbHeadlineLabTab = lazy(() =>
+  import("./AbHeadlineLabTab").then((m) => ({ default: m.AbHeadlineLabTab })),
+);
+const CampaignLaunchHubTab = lazy(() =>
+  import("./CampaignLaunchHubTab").then((m) => ({ default: m.CampaignLaunchHubTab })),
+);
+const SeasonalCampaignsTab = lazy(() =>
+  import("./SeasonalCampaignsTab").then((m) => ({ default: m.SeasonalCampaignsTab })),
+);
+const ShiftRosterKpiTab = lazy(() =>
+  import("./ShiftRosterKpiTab").then((m) => ({ default: m.ShiftRosterKpiTab })),
+);
+const TeamApprovalQueueTab = lazy(() =>
+  import("./TeamApprovalQueueTab").then((m) => ({ default: m.TeamApprovalQueueTab })),
+);
+const TouchpointQrUtmTab = lazy(() =>
+  import("./TouchpointQrUtmTab").then((m) => ({ default: m.TouchpointQrUtmTab })),
+);
+const VisualContentCalendarTab = lazy(() =>
+  import("./VisualContentCalendarTab").then((m) => ({ default: m.VisualContentCalendarTab })),
+);
+const WeeklyCalendarBoard = lazy(() =>
+  import("./WeeklyCalendarBoard").then((m) => ({ default: m.WeeklyCalendarBoard })),
+);
 
 interface SchedulerViewProps {
   lang: Language;
@@ -60,6 +83,11 @@ interface SchedulerViewProps {
 const VALID_SCHEDULER_TABS = [
   "fanpages",
   "schedule",
+  "month-calendar",
+  "team-approval",
+  "campaign-hub",
+  "shift-kpi",
+  "touchpoint-qr",
   "seasonal",
   "ab-lab",
   "evergreen",
@@ -403,19 +431,68 @@ export function SchedulerView({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+      <div className="space-y-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">{t.heading}</h1>
-          <p className="mt-1 text-sm text-slate-600">{t.subtitle}</p>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+            {t.heading}
+          </h1>
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">{t.subtitle}</p>
         </div>
-        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl self-start overflow-x-auto no-scrollbar max-w-full">
-          {[
-            { id: "fanpages", label: lang === "vi" ? `Fanpage (${fanpages.length})` : `Pages (${fanpages.length})` },
-            { id: "schedule", label: lang === "vi" ? "Lịch & Soi Bài" : "Schedule & Audit" },
-            { id: "seasonal", label: lang === "vi" ? "Mùa Vụ & Lễ" : "Seasonal" },
-            { id: "ab-lab", label: lang === "vi" ? "Test A/B" : "A/B Lab" },
+        <GroupedTabBar
+          lang={lang}
+          section="scheduler"
+          activeTab={activeTab}
+          onSelectTab={(id) => setActiveTab(id as typeof activeTab)}
+          groups={[
+            { id: "schedule", labelVi: "Lịch & Duyệt", labelEn: "Schedule & Approval" },
+            { id: "campaigns", labelVi: "Chiến dịch & KPI", labelEn: "Campaigns & KPI" },
+            { id: "growth", labelVi: "Tăng trưởng", labelEn: "Growth" },
+          ]}
+          tabs={[
+            {
+              id: "fanpages",
+              groupId: "schedule",
+              label: lang === "vi" ? `Fanpage (${fanpages.length})` : `Pages (${fanpages.length})`,
+            },
+            {
+              id: "schedule",
+              groupId: "schedule",
+              label: lang === "vi" ? "Lịch & Soi Bài" : "Schedule & Audit",
+            },
+            {
+              id: "month-calendar",
+              groupId: "schedule",
+              label: lang === "vi" ? "Lịch Tháng" : "Month Calendar",
+            },
+            {
+              id: "team-approval",
+              groupId: "schedule",
+              label: lang === "vi" ? "Duyệt Đội Nhóm" : "Team Approval",
+            },
+            {
+              id: "campaign-hub",
+              groupId: "campaigns",
+              label: lang === "vi" ? "Đếm Ngược Sale" : "Launch Hub",
+            },
+            {
+              id: "shift-kpi",
+              groupId: "campaigns",
+              label: lang === "vi" ? "Ca Trực & KPI Sale" : "Shifts & KPI",
+            },
+            {
+              id: "touchpoint-qr",
+              groupId: "campaigns",
+              label: lang === "vi" ? "Link UTM & Poster QR" : "UTM & QR Posters",
+            },
+            {
+              id: "seasonal",
+              groupId: "campaigns",
+              label: lang === "vi" ? "Mùa Vụ & Lễ" : "Seasonal",
+            },
+            { id: "ab-lab", groupId: "growth", label: lang === "vi" ? "Test A/B" : "A/B Lab" },
             {
               id: "evergreen",
+              groupId: "growth",
               label:
                 lang === "vi"
                   ? `Tái Chế (${evergreenCandidates.length})`
@@ -423,28 +500,25 @@ export function SchedulerView({
             },
             {
               id: "quick-approve",
+              groupId: "schedule",
               label:
                 lang === "vi"
                   ? `Duyệt 1-Chạm (${reviewablePosts.length})`
                   : `Approve (${reviewablePosts.length})`,
             },
-            { id: "groups", label: lang === "vi" ? "Hội Nhóm" : "Groups" },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id as typeof activeTab)}
-              className={`min-h-[40px] px-3.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
-                activeTab === tab.id
-                  ? "bg-white text-slate-900 shadow-xs"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
+            { id: "groups", groupId: "growth", label: lang === "vi" ? "Hội Nhóm" : "Groups" },
+          ]}
+        />
       </div>
+
+      <Suspense
+        fallback={
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-8 flex items-center justify-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+            <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
+            <span>{lang === "vi" ? "Đang tải phân hệ lịch đăng..." : "Loading scheduler module..."}</span>
+          </div>
+        }
+      >
 
       {/* TAB 1: Multi-Fanpage & Cross-View Matrix */}
       {activeTab === "fanpages" && (
@@ -1614,6 +1688,35 @@ export function SchedulerView({
           onAddPost={onAddPost}
         />
       )}
+
+      {/* TAB 2.3: Monthly Visual Content Calendar & Gap Detection */}
+      {activeTab === "month-calendar" && (
+        <VisualContentCalendarTab
+          lang={lang}
+          posts={posts}
+          fanpages={fanpages}
+          onAddPost={onAddPost}
+        />
+      )}
+
+      {/* TAB 2.4: Team Content Review & Approval Queue */}
+      {activeTab === "team-approval" && (
+        <TeamApprovalQueueTab
+          lang={lang}
+          fanpages={fanpages}
+          onApproveToSchedule={onAddPost}
+        />
+      )}
+
+      {/* TAB 2.5: Mega-Sale Launch Hub & Countdown */}
+      {activeTab === "campaign-hub" && <CampaignLaunchHubTab lang={lang} />}
+
+      {/* TAB 2.6: Weekly Page Shift Roster & Sales KPI Commission Tracker */}
+      {activeTab === "shift-kpi" && <ShiftRosterKpiTab lang={lang} />}
+
+      {/* TAB 2.7: Campaign UTM Links & Printable QR Touchpoints */}
+      {activeTab === "touchpoint-qr" && <TouchpointQrUtmTab lang={lang} />}
+      </Suspense>
     </div>
   );
 }

@@ -30,6 +30,8 @@ import {
   saveAutoPublishConfig,
   setInMemoryFacebookBridge,
 } from "../utils/publishBridge";
+import { BrandAndIndustryPanel } from "./BrandAndIndustryPanel";
+import { FullVaultBackupPanel } from "./FullVaultBackupPanel";
 
 interface SecurityCloudViewProps {
   lang: Language;
@@ -260,6 +262,8 @@ export function SecurityCloudView({
         <h1 className="text-2xl font-bold tracking-tight text-slate-900">{t.heading}</h1>
         <p className="mt-1 text-sm text-slate-600">{t.subtitle}</p>
       </div>
+
+      <BrandAndIndustryPanel lang={lang} />
 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
         {/* 1. Anti-Ban Protection Engine */}
@@ -822,6 +826,9 @@ export function SecurityCloudView({
           )}
         </div>
       </div>
+
+      {/* Full Local JSON Vault Backup & Restore Center (Item 9) */}
+      <FullVaultBackupPanel lang={lang} />
     </div>
   );
 }

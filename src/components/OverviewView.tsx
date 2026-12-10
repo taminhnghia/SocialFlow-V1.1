@@ -38,6 +38,7 @@ import type {
 import { sendHotLeadAlert } from "../utils/hotLeadAlerts";
 import { countVipCustomers, runSmartWatchdogScan } from "../utils/smartAutomationEngine";
 import { CareQueueAndForecastPanel } from "./CareQueueAndForecastPanel";
+import { MorningActionRadar } from "./MorningActionRadar";
 
 interface OverviewViewProps {
   lang: Language;
@@ -271,6 +272,9 @@ export function OverviewView({
           </div>
         </div>
       </div>
+
+      {/* Unified Morning Action Radar (Live Receivables, Expiry, Mega-Sale, Shifts & Pinned Tools) */}
+      <MorningActionRadar lang={lang} onDeepJump={onDeepJump} />
 
       {/* Progressive Disclosure Tab Bar (Eliminates vertical clutter on mobile & desktop) */}
       <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl overflow-x-auto no-scrollbar">

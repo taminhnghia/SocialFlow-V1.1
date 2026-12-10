@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   --font-display: "Plus Jakarta Sans", system-ui, sans-serif;
@@ -10,7 +11,9 @@
   html,
   body {
     overflow-x: clip;
+    overscroll-behavior-y: contain;
     -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
   }
 
   body {
@@ -20,9 +23,26 @@
     transition: background-color 150ms ease, color 150ms ease;
   }
 
+  button,
+  a,
+  label,
+  select,
+  summary {
+    touch-action: manipulation;
+  }
+
   h1, h2, h3, h4 {
     font-family: var(--font-display);
     text-wrap: balance;
+  }
+}
+
+/* Prevent awkward iOS Safari auto-zoom when focusing inputs on mobile phones */
+@media (max-width: 767px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]),
+  select,
+  textarea {
+    font-size: 16px;
   }
 }
 
@@ -36,6 +56,19 @@
 }
 .no-scrollbar::-webkit-scrollbar {
   display: none;
+}
+
+.mobile-scroll-tabs {
+  -webkit-overflow-scrolling: touch;
+  scroll-snap-type: x proximity;
+  overscroll-behavior-x: contain;
+}
+.mobile-scroll-tabs > * {
+  scroll-snap-align: start;
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
 }
 
 .pb-safe {
@@ -166,3 +199,52 @@ html.dark .text-red-700,
 html.dark .text-red-800 {
   color: #fca5a5 !important;
 }
+
+html.dark .bg-indigo-50,
+html.dark .bg-violet-50,
+html.dark .bg-purple-50 {
+  background-color: rgba(99, 102, 241, 0.16) !important;
+}
+
+html.dark .bg-teal-50,
+html.dark .bg-cyan-50 {
+  background-color: rgba(20, 184, 166, 0.15) !important;
+}
+
+html.dark .bg-rose-50 {
+  background-color: rgba(244, 63, 94, 0.15) !important;
+}
+
+html.dark .text-indigo-700,
+html.dark .text-indigo-800,
+html.dark .text-violet-700,
+html.dark .text-violet-800 {
+  color: #a5b4fc !important;
+}
+
+html.dark .text-rose-700,
+html.dark .text-rose-800 {
+  color: #fda4af !important;
+}
+
+html.dark .border-blue-200 {
+  border-color: rgba(59, 130, 246, 0.35) !important;
+}
+
+html.dark .border-emerald-200 {
+  border-color: rgba(16, 185, 129, 0.35) !important;
+}
+
+html.dark .border-amber-200 {
+  border-color: rgba(245, 158, 11, 0.35) !important;
+}
+
+html.dark .border-red-200 {
+  border-color: rgba(239, 68, 68, 0.35) !important;
+}
+
+/* App-wide Large Readability Scale (1-click toggle for shop owners & operators) */
+html[data-font-scale="large"] {
+  font-size: 112%;
+}
+

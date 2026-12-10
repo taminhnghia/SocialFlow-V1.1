@@ -31,8 +31,8 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ lang, compac
         onClick={handleTrigger}
         className={
           compact
-            ? "inline-flex items-center gap-1.5 min-h-[36px] px-2.5 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
-            : "w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-xl transition-colors"
+            ? "inline-flex items-center gap-1.5 min-h-[36px] px-2.5 text-xs font-medium text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 border border-blue-200 dark:border-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
+            : "w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 border border-blue-200 dark:border-blue-800 rounded-xl transition-colors"
         }
       >
         {isIOS ? <Smartphone className="w-3.5 h-3.5 shrink-0" /> : <Download className="w-3.5 h-3.5 shrink-0" />}
@@ -49,22 +49,22 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ lang, compac
 
       {showGuide && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-white border border-slate-200 p-5 shadow-xl space-y-4">
+          <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-xl space-y-4">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-base font-bold text-slate-900">
+              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
                 {lang === "vi" ? "Cài SocialFlow ra màn hình chính" : "Install SocialFlow App"}
               </h3>
               <button
                 type="button"
                 onClick={() => setShowGuide(false)}
                 aria-label="Close"
-                className="min-h-[36px] min-w-[36px] flex items-center justify-center text-slate-500 hover:text-slate-900 rounded-lg"
+                className="min-h-[36px] min-w-[36px] flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 rounded-lg"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
             {isIOS ? (
-              <ol className="space-y-2 text-xs text-slate-600 leading-relaxed list-decimal pl-4">
+              <ol className="space-y-2 text-xs text-slate-600 dark:text-slate-300 leading-relaxed list-decimal pl-4">
                 <li>
                   {lang === "vi"
                     ? "Bấm nút Chia sẻ (biểu tượng mũi tên hướng lên) trên thanh công cụ Safari."
@@ -82,7 +82,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ lang, compac
                 </li>
               </ol>
             ) : (
-              <ol className="space-y-2 text-xs text-slate-600 leading-relaxed list-decimal pl-4">
+              <ol className="space-y-2 text-xs text-slate-600 dark:text-slate-300 leading-relaxed list-decimal pl-4">
                 <li>
                   {lang === "vi"
                     ? "Mở menu trình duyệt Chrome / Edge (biểu tượng 3 chấm góc phải trên)."
@@ -103,7 +103,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ lang, compac
             <button
               type="button"
               onClick={() => setShowGuide(false)}
-              className="w-full min-h-[44px] rounded-xl bg-slate-900 hover:bg-slate-800 text-xs font-semibold text-white transition-colors"
+              className="w-full min-h-[44px] rounded-xl bg-slate-900 dark:bg-blue-600 hover:bg-slate-800 dark:hover:bg-blue-500 text-xs font-semibold text-white transition-colors"
             >
               {lang === "vi" ? "Đã hiểu" : "Got it"}
             </button>

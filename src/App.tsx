@@ -24,14 +24,17 @@ import {
   Cloud,
   CloudOff,
   Cpu,
+  FileBarChart2,
   Flame,
   Globe,
+  HardDriveDownload,
   LayoutDashboard,
   Link2,
   LogIn,
   LogOut,
   Moon,
   MoreHorizontal,
+  Palette,
   Plus,
   RotateCcw,
   Search,
@@ -40,6 +43,7 @@ import {
   Store,
   Sun,
   Truck,
+  Type,
   UserCog,
   Users,
   X,
@@ -48,9 +52,33 @@ import {
 import { AccountAuthModal } from "./components/AccountAuthModal";
 import { CommandPaletteModal } from "./components/CommandPaletteModal";
 import { LoginGateView } from "./components/LoginGateView";
+import { MobileQuickFab } from "./components/MobileQuickFab";
 import { OfflineIndicator } from "./components/OfflineIndicator";
 import { PWAInstallButton } from "./components/PWAInstallButton";
 import { SupportChatWidget } from "./components/SupportChatWidget";
+import { BACKUP_EVENT, getBackupHealth } from "./utils/backupRestore";
+import {
+  BRAND_UPDATED_EVENT,
+  loadWhiteLabelBrandConfig,
+  type WhiteLabelBrandConfig,
+} from "./utils/brandConfig";
+import { mapSaaSPlanIdToCreditTier } from "./utils/creditsRateLimit";
+import {
+  applyFontScaleToDom,
+  loadFontScale,
+  saveFontScale,
+  type AppFontScale,
+} from "./utils/fontScale";
+
+const BrandKitModal = lazy(() =>
+  import("./components/BrandKitModal").then((m) => ({ default: m.BrandKitModal })),
+);
+const BackupRestoreModal = lazy(() =>
+  import("./components/BackupRestoreModal").then((m) => ({ default: m.BackupRestoreModal })),
+);
+const ExecutiveReportModal = lazy(() =>
+  import("./components/ExecutiveReportModal").then((m) => ({ default: m.ExecutiveReportModal })),
+);
 
 // Code-split heavy views & portals via React.lazy for fast initial load
 const AdminCmsView = lazy(() =>
@@ -330,7 +358,20 @@ export default function App() {
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
   const [demoPreviewWhilePending, setDemoPreviewWhilePending] = useState(false);
   const [saasNotifications, setSaasNotifications] = useState<SaaSNotificationItem[]>([]);
+  const [brandConfig, setBrandConfig] = useState<WhiteLabelBrandConfig>(() =>
+    loadWhiteLabelBrandConfig(),
+  );
   const prevTopNotifIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const refreshBrand = () => setBrandConfig(loadWhiteLabelBrandConfig());
+    window.addEventListener(BRAND_UPDATED_EVENT, refreshBrand);
+    window.addEventListener("storage", refreshBrand);
+    return () => {
+      window.removeEventListener(BRAND_UPDATED_EVENT, refreshBrand);
+      window.removeEventListener("storage", refreshBrand);
+    };
+  }, []);
   const [activeAccount, setActiveAccount] = useState<AuthenticatedAccount | null>(() => {
     if (typeof window === "undefined") return null;
     try {
@@ -373,6 +414,41 @@ export default function App() {
       // ignore storage errors
     }
   }, [darkMode]);
+
+  const [fontScale, setFontScale] = useState<AppFontScale>(() => loadFontScale());
+  const [brandKitOpen, setBrandKitOpen] = useState(false);
+  const [backupOpen, setBackupOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [backupNeedsReminder, setBackupNeedsReminder] = useState<boolean>(
+    () => getBackupHealth().needsReminder,
+  );
+
+  useEffect(() => {
+    applyFontScaleToDom(fontScale);
+  }, [fontScale]);
+
+  useEffect(() => {
+    const syncBackup = () => setBackupNeedsReminder(getBackupHealth().needsReminder);
+    window.addEventListener(BACKUP_EVENT, syncBackup);
+    return () => window.removeEventListener(BACKUP_EVENT, syncBackup);
+  }, []);
+
+  const handleToggleFontScale = () => {
+    setFontScale((prev) => {
+      const next: AppFontScale = prev === "large" ? "standard" : "large";
+      saveFontScale(next);
+      showToast(
+        next === "large"
+          ? lang === "vi"
+            ? "Đã bật chế độ Cỡ Chữ Lớn (A+) dễ đọc toàn app"
+            : "Large text readability mode enabled"
+          : lang === "vi"
+            ? "Đã chuyển về Cỡ Chữ Tiêu Chuẩn"
+            : "Standard text size restored",
+      );
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -2407,12 +2483,12 @@ export default function App() {
             className="flex items-center gap-2.5 text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap group"
           >
             <img
-              src={STUDIO_ASSETS.logo}
-              alt="SocialFlow Logo"
+              src={brandConfig.enabled ? brandConfig.logoUrl : STUDIO_ASSETS.logo}
+              alt={`${brandConfig.enabled ? brandConfig.brandName : t.brand} Logo`}
               referrerPolicy="no-referrer"
               className="w-8 h-8 rounded-lg object-cover shrink-0 shadow-xs ring-1 ring-blue-600/15 group-hover:scale-[1.03] transition-transform"
             />
-            <span>{t.brand}</span>
+            <span className="truncate">{brandConfig.enabled ? brandConfig.brandName : t.brand}</span>
           </button>
         </div>
 
@@ -2604,18 +2680,19 @@ export default function App() {
             className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <div className="relative bg-white rounded-t-3xl z-10 border-t border-slate-200 max-h-[82vh] flex flex-col shadow-2xl">
+          <div className="relative bg-white rounded-t-3xl z-10 border-t border-slate-200 max-h-[86dvh] pb-safe flex flex-col shadow-2xl">
             <div className="w-10 h-1.5 bg-slate-300 rounded-full mx-auto my-3 shrink-0" />
             <div className="px-5 pb-3 flex items-center justify-between border-b border-slate-100">
               <div className="flex items-center gap-2.5 min-w-0">
                 <img
-                  src={STUDIO_ASSETS.logo}
-                  alt="SocialFlow Logo"
+                  src={brandConfig.enabled ? brandConfig.logoUrl : STUDIO_ASSETS.logo}
+                  alt={`${brandConfig.enabled ? brandConfig.brandName : t.brand} Logo`}
                   referrerPolicy="no-referrer"
                   className="w-7 h-7 rounded-lg object-cover shrink-0 ring-1 ring-blue-600/15"
                 />
                 <span className="text-base font-bold text-slate-900 truncate">
-                  {t.brand} · {lang === "vi" ? "Điều hướng" : "Navigation"}
+                  {brandConfig.enabled ? brandConfig.brandName : t.brand} ·{" "}
+                  {lang === "vi" ? "Điều hướng" : "Navigation"}
                 </span>
               </div>
               <button
@@ -2811,7 +2888,7 @@ export default function App() {
       {/* Main Content Shell */}
       <div className="flex-1 lg:pl-64 flex flex-col min-w-0">
         {/* Clean Single-Row Top Bar: Airy Mobile (Logo + Title + 3 Touch Icons) & Focused Desktop */}
-        <header className="sticky top-0 z-20 h-14 bg-white/95 backdrop-blur-md border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between gap-3">
+        <header className="sticky top-0 z-20 h-[52px] lg:h-14 bg-white/95 backdrop-blur-md border-b border-slate-200 px-3 sm:px-6 flex items-center justify-between gap-2.5 sm:gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -2820,14 +2897,16 @@ export default function App() {
               aria-label="SocialFlow Home"
             >
               <img
-                src={STUDIO_ASSETS.logo}
-                alt="SocialFlow"
+                src={brandConfig.enabled ? brandConfig.logoUrl : STUDIO_ASSETS.logo}
+                alt={brandConfig.enabled ? brandConfig.brandName : t.brand}
                 referrerPolicy="no-referrer"
                 className="w-7 h-7 rounded-lg object-cover ring-1 ring-blue-600/15"
               />
             </button>
             <div className="text-sm font-medium text-slate-500 truncate">
-              <span className="hidden lg:inline text-slate-400">{t.brand} / </span>
+              <span className="hidden lg:inline text-slate-400">
+                {brandConfig.enabled ? brandConfig.brandName : t.brand} /{" "}
+              </span>
               <span className="text-slate-900 font-semibold text-[15px] lg:text-sm">
                 {t.nav[activeNav]}
               </span>
@@ -2848,6 +2927,65 @@ export default function App() {
               <kbd className="hidden xl:inline-block px-1.5 py-0.5 text-[10px] font-mono font-semibold text-slate-500 bg-white border border-slate-200 rounded">
                 Ctrl+K
               </kbd>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setBrandKitOpen(true)}
+              title={lang === "vi" ? "Brand Kit dùng chung toàn app" : "Shared Brand Kit"}
+              aria-label="Brand Kit"
+              className="hidden xl:inline-flex min-h-[36px] min-w-[36px] items-center justify-center text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200/80 border border-slate-200 rounded-lg transition-colors"
+            >
+              <Palette className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setReportOpen(true)}
+              title={lang === "vi" ? "Báo cáo chốt tuần / tháng 1 trang (PNG/PDF)" : "1-Page Executive Report"}
+              aria-label="Executive Report"
+              className="hidden xl:inline-flex min-h-[36px] min-w-[36px] items-center justify-center text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200/80 border border-slate-200 rounded-lg transition-colors"
+            >
+              <FileBarChart2 className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setBackupOpen(true)}
+              title={lang === "vi" ? "Sao lưu & Chuyển máy 1-chạm (.JSON)" : "1-Click Backup & Transfer"}
+              aria-label="Backup and Restore"
+              className="relative hidden xl:inline-flex min-h-[36px] min-w-[36px] items-center justify-center text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200/80 border border-slate-200 rounded-lg transition-colors"
+            >
+              <HardDriveDownload className="w-4 h-4" />
+              {backupNeedsReminder && (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-1 right-1 w-2 h-2 rounded-full bg-amber-500"
+                />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleToggleFontScale}
+              title={
+                fontScale === "large"
+                  ? lang === "vi"
+                    ? "Cỡ chữ: Lớn (Bấm để về Tiêu chuẩn)"
+                    : "Text size: Large (Click for Standard)"
+                  : lang === "vi"
+                    ? "Cỡ chữ: Tiêu chuẩn (Bấm để bật Cỡ chữ Lớn A+)"
+                    : "Text size: Standard (Click for Large)"
+              }
+              aria-label="Toggle font size scale"
+              className={`hidden lg:inline-flex min-h-[36px] px-2 items-center justify-center gap-0.5 text-xs font-bold border rounded-lg transition-colors ${
+                fontScale === "large"
+                  ? "bg-blue-600 text-white border-blue-600"
+                  : "text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200/80 border-slate-200"
+              }`}
+            >
+              <Type className="w-3.5 h-3.5" />
+              <span>{fontScale === "large" ? "A+" : "A"}</span>
             </button>
 
             <button
@@ -3146,7 +3284,7 @@ export default function App() {
           </div>
         )}
 
-        <main className="flex-1 px-4 py-5 sm:p-6 lg:p-7 max-w-[1360px] w-full mx-auto pb-28 lg:pb-16">
+        <main className="flex-1 px-3 py-4 sm:p-6 lg:p-7 max-w-[1360px] w-full mx-auto pb-24 lg:pb-16">
           <Suspense fallback={lazyFallback}>
             {activeNav === "overview" && (
               <OverviewView
@@ -3208,6 +3346,12 @@ export default function App() {
                 initialTab={studioInitialTab}
                 persona={persona}
                 fanpages={fanpages}
+                accountKey={user?.email || activeAccount?.email || "workspace_default"}
+                defaultPlanTier={mapSaaSPlanIdToCreditTier(
+                  userSubscription?.plan,
+                  userSubscription?.status,
+                )}
+                onRequestUpgrade={() => setLandingOverlayOpen(true)}
                 onUpdatePersona={setPersona}
                 onSchedulePost={handleAddPost}
               />
@@ -3364,9 +3508,16 @@ export default function App() {
           {/* Clean Workspace Footer with Wiki Guide & Legal Links */}
           <footer className="mt-10 pt-5 pb-2 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <span className="font-semibold text-slate-700 dark:text-slate-200">SocialFlow</span>
+              <span className="font-semibold text-slate-700 dark:text-slate-200">
+                {brandConfig.enabled ? brandConfig.brandName : "SocialFlow"}
+              </span>
               <span>·</span>
-              <span>© {new Date().getFullYear()} SocialFlow SaaS</span>
+              <span>
+                © {new Date().getFullYear()}{" "}
+                {brandConfig.enabled && brandConfig.hidePoweredBySocialFlow
+                  ? brandConfig.brandName
+                  : "SocialFlow SaaS"}
+              </span>
               <span className="hidden sm:inline">·</span>
               <span className="hidden sm:inline font-mono text-[11px]">Ctrl + K</span>
             </div>
@@ -3411,7 +3562,7 @@ export default function App() {
       {toastMsg && (
         <div
           role="status"
-          className="fixed bottom-20 lg:bottom-6 right-4 z-50 max-w-md px-4 py-3 rounded-xl bg-slate-900 text-white text-xs font-medium shadow-xl border border-slate-700 flex items-center justify-between gap-3"
+          className="fixed bottom-[72px] lg:bottom-6 left-3 right-3 sm:left-auto sm:right-4 z-50 sm:max-w-md px-3.5 sm:px-4 py-3 rounded-xl bg-slate-900 text-white text-xs font-medium shadow-xl border border-slate-700 flex items-center justify-between gap-3"
         >
           <div className="flex items-center gap-2 min-w-0">
             <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
@@ -3439,7 +3590,7 @@ export default function App() {
         aria-label="Mobile navigation"
         className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-safe"
       >
-        <div className="h-[60px] flex items-center justify-around px-1">
+        <div className="h-[56px] flex items-center justify-around px-1">
           {mobilePrimaryTabs.map((tab) => {
             const Icon = tab.icon;
             const active = activeNav === tab.id;
@@ -3449,7 +3600,7 @@ export default function App() {
                 type="button"
                 onTouchStart={() => prefetchSection(tab.id)}
                 onClick={() => setActiveNav(tab.id)}
-                className={`relative flex-1 min-h-[48px] h-full flex flex-col items-center justify-center gap-1 transition-colors ${
+                className={`relative flex-1 min-h-[48px] h-full flex flex-col items-center justify-center gap-0.5 transition-colors ${
                   active ? "text-blue-600" : "text-slate-500"
                 }`}
               >
@@ -3459,7 +3610,7 @@ export default function App() {
                     className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-0.5 rounded-full bg-blue-600"
                   />
                 )}
-                <Icon className="w-[21px] h-[21px]" />
+                <Icon className="w-[20px] h-[20px]" />
                 <span className="text-[11px] font-medium tracking-tight leading-none whitespace-nowrap">
                   {tab.shortLabel}
                 </span>
@@ -3469,19 +3620,19 @@ export default function App() {
           <button
             type="button"
             onClick={() => setMobileMenuOpen(true)}
-            className={`relative flex-1 min-h-[48px] h-full flex flex-col items-center justify-center gap-1 transition-colors ${
-              ["automation", "connections", "analytics", "security-cloud", "admin-cms"].includes(activeNav)
+            className={`relative flex-1 min-h-[48px] h-full flex flex-col items-center justify-center gap-0.5 transition-colors ${
+              ["automation", "connections", "analytics", "security-cloud", "admin-cms", "wiki-guide"].includes(activeNav)
                 ? "text-blue-600"
                 : "text-slate-500"
             }`}
           >
-            {["automation", "connections", "analytics", "security-cloud", "admin-cms"].includes(activeNav) && (
+            {["automation", "connections", "analytics", "security-cloud", "admin-cms", "wiki-guide"].includes(activeNav) && (
               <span
                 aria-hidden="true"
                 className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-0.5 rounded-full bg-blue-600"
               />
             )}
-            <MoreHorizontal className="w-[21px] h-[21px]" />
+            <MoreHorizontal className="w-[20px] h-[20px]" />
             <span className="text-[11px] font-medium tracking-tight leading-none whitespace-nowrap">
               {lang === "vi" ? "Thêm" : "More"}
             </span>
@@ -3533,6 +3684,10 @@ export default function App() {
         }
         onOpenAccountModal={() => setAccountModalOpen(true)}
         onToggleDarkMode={() => setDarkMode((v) => !v)}
+        onOpenBrandKit={() => setBrandKitOpen(true)}
+        onOpenBackup={() => setBackupOpen(true)}
+        onOpenExecutiveReport={() => setReportOpen(true)}
+        onToggleFontScale={handleToggleFontScale}
         onOpenSaaSLanding={() => setLandingOverlayOpen(true)}
         onExportCeoWord={() => {
           void exportCeoMonthlyReportWord(persona.name);
@@ -3547,6 +3702,57 @@ export default function App() {
           showToast(lang === "vi" ? "Đang tải Sổ Kế Toán (.XLSX)..." : "Downloading Ledger XLSX...");
         }}
         onRestoreDailySnapshot={handleRestoreLatestDailySnapshot}
+      />
+
+      <Suspense fallback={null}>
+        {brandKitOpen && (
+          <BrandKitModal
+            open={brandKitOpen}
+            lang={lang}
+            onClose={() => setBrandKitOpen(false)}
+            onSaved={(cfg) => {
+              setBrandConfig(cfg);
+              showToast(
+                lang === "vi"
+                  ? `Đã đồng bộ Brand Kit "${cfg.brandName}" tới toàn bộ Studio & Báo cáo!`
+                  : `Synced Brand Kit "${cfg.brandName}" across all Studios!`,
+              );
+            }}
+          />
+        )}
+        {backupOpen && (
+          <BackupRestoreModal
+            open={backupOpen}
+            lang={lang}
+            onClose={() => setBackupOpen(false)}
+            onRestored={(count) => {
+              showToast(
+                lang === "vi"
+                  ? `Đã khôi phục ${count} phân hệ dữ liệu!`
+                  : `Restored ${count} modules!`,
+              );
+            }}
+          />
+        )}
+        {reportOpen && (
+          <ExecutiveReportModal
+            open={reportOpen}
+            lang={lang}
+            fanpages={fanpages}
+            posts={posts}
+            contacts={contacts}
+            onClose={() => setReportOpen(false)}
+          />
+        )}
+      </Suspense>
+
+      <MobileQuickFab
+        lang={lang}
+        backupNeedsReminder={backupNeedsReminder}
+        onDeepJump={handleDeepJump}
+        onOpenBrandKit={() => setBrandKitOpen(true)}
+        onOpenBackup={() => setBackupOpen(true)}
+        onOpenReport={() => setReportOpen(true)}
       />
       <OfflineIndicator lang={lang} />
       <SupportChatWidget lang={lang} personaName={persona.name} />

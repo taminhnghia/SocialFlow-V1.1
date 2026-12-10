@@ -1,15 +1,28 @@
-import React, { useEffect, useState } from "react";
+import React, { lazy, Suspense, useEffect, useState } from "react";
 import {
+  BookOpen,
   CalendarPlus,
   Check,
+  ChevronDown,
+  ChevronUp,
   Copy,
+  Crop,
   Download,
+  FileSpreadsheet,
   FileText,
   Film,
+  Frame,
+  Gift,
   Image as ImageIcon,
   Loader2,
   Palette,
+  Presentation,
+  QrCode,
   Radio,
+  Shield,
+  ShieldCheck,
+  Sparkles,
+  SplitSquareHorizontal,
   Square,
   TrendingUp,
   UserCheck,
@@ -26,8 +39,58 @@ import type {
   ScheduledPost,
   SocialPlatform,
 } from "../types/app";
-import { BrandCardDesignerTab } from "./BrandCardDesignerTab";
-import { LivestreamTeleprompterTab } from "./LivestreamTeleprompterTab";
+import { GroupedTabBar } from "./GroupedTabBar";
+import { VIDEO_STUDIO_INJECT_EVENT } from "../utils/growthUtilitiesPack2";
+import type { CreditPlanTier } from "../utils/creditsRateLimit";
+
+const BatchWatermarkStudioTab = lazy(() =>
+  import("./BatchWatermarkStudioTab").then((m) => ({ default: m.BatchWatermarkStudioTab })),
+);
+const BeforeAfterFeedbackStudioTab = lazy(() =>
+  import("./BeforeAfterFeedbackStudioTab").then((m) => ({ default: m.BeforeAfterFeedbackStudioTab })),
+);
+const BrandCardDesignerTab = lazy(() =>
+  import("./BrandCardDesignerTab").then((m) => ({ default: m.BrandCardDesignerTab })),
+);
+const CarouselStudioTab = lazy(() =>
+  import("./CarouselStudioTab").then((m) => ({ default: m.CarouselStudioTab })),
+);
+const CompetitorSwipeTab = lazy(() =>
+  import("./CompetitorSwipeTab").then((m) => ({ default: m.CompetitorSwipeTab })),
+);
+const EventInviteAvatarFrameTab = lazy(() =>
+  import("./EventInviteAvatarFrameTab").then((m) => ({ default: m.EventInviteAvatarFrameTab })),
+);
+const GiftCardVipPassTab = lazy(() =>
+  import("./GiftCardVipPassTab").then((m) => ({ default: m.GiftCardVipPassTab })),
+);
+const LivestreamTeleprompterTab = lazy(() =>
+  import("./LivestreamTeleprompterTab").then((m) => ({ default: m.LivestreamTeleprompterTab })),
+);
+const MenuPriceListBuilderTab = lazy(() =>
+  import("./MenuPriceListBuilderTab").then((m) => ({ default: m.MenuPriceListBuilderTab })),
+);
+const MultiPlatformCropTab = lazy(() =>
+  import("./MultiPlatformCropTab").then((m) => ({ default: m.MultiPlatformCropTab })),
+);
+const PolicyGuardTab = lazy(() =>
+  import("./PolicyGuardTab").then((m) => ({ default: m.PolicyGuardTab })),
+);
+const VideoAiStudioTab = lazy(() =>
+  import("./VideoAiStudioTab").then((m) => ({ default: m.VideoAiStudioTab })),
+);
+const ViralHookLibraryTab = lazy(() =>
+  import("./ViralHookLibraryTab").then((m) => ({ default: m.ViralHookLibraryTab })),
+);
+const VoiceAndScriptRemixTab = lazy(() =>
+  import("./VoiceAndScriptRemixTab").then((m) => ({ default: m.VoiceAndScriptRemixTab })),
+);
+const WarrantyThermalLabelTab = lazy(() =>
+  import("./WarrantyThermalLabelTab").then((m) => ({ default: m.WarrantyThermalLabelTab })),
+);
+const WholesaleLookbookTab = lazy(() =>
+  import("./WholesaleLookbookTab").then((m) => ({ default: m.WholesaleLookbookTab })),
+);
 
 interface AiStudioViewProps {
   lang: Language;
@@ -35,6 +98,9 @@ interface AiStudioViewProps {
   initialTab?: string;
   persona: PersonaProfile;
   fanpages: FanpageAccount[];
+  accountKey?: string | null;
+  defaultPlanTier?: CreditPlanTier;
+  onRequestUpgrade?: () => void;
   onUpdatePersona: (persona: PersonaProfile) => void;
   onSchedulePost: (post: Omit<ScheduledPost, "id" | "ownerId">) => void;
 }
@@ -62,6 +128,9 @@ export function AiStudioView({
   initialTab,
   persona,
   fanpages,
+  accountKey,
+  defaultPlanTier = "pro",
+  onRequestUpgrade,
   onUpdatePersona,
   onSchedulePost,
 }: AiStudioViewProps) {
@@ -85,16 +154,38 @@ export function AiStudioView({
   ]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const validTabs = ["trend", "posts", "video", "series", "brand-card", "teleprompter"] as const;
+  const validTabs = [
+    "video-studio",
+    "carousel-studio",
+    "hook-library",
+    "competitor-swipe",
+    "voice-remix",
+    "batch-watermark",
+    "multi-crop",
+    "menu-pricelist",
+    "before-after",
+    "warranty-labels",
+    "lookbook-pitch",
+    "gift-vip-card",
+    "event-frame",
+    "policy-guard",
+    "trend",
+    "posts",
+    "video",
+    "series",
+    "brand-card",
+    "teleprompter",
+  ] as const;
   const [activeTab, setActiveTab] = useState<(typeof validTabs)[number]>(() =>
     initialTab && (validTabs as readonly string[]).includes(initialTab)
       ? (initialTab as (typeof validTabs)[number])
-      : "trend",
+      : "video-studio",
   );
   const [result, setResult] = useState<AiCampaignResult | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [scheduledKeys, setScheduledKeys] = useState<Record<string, boolean>>({});
   const [personaOpen, setPersonaOpen] = useState(false);
+  const [campaignBriefOpen, setCampaignBriefOpen] = useState(false);
   const [newMemoryNote, setNewMemoryNote] = useState("");
 
   // AI TTS Auto-Dubbing & SRT Export state
@@ -699,15 +790,15 @@ export function AiStudioView({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">{t.heading}</h1>
-          <p className="mt-1 text-sm text-slate-600">{t.subtitle}</p>
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">{t.heading}</h1>
+          <p className="mt-0.5 text-xs sm:text-sm text-slate-600">{t.subtitle}</p>
         </div>
         <button
           type="button"
           onClick={() => setPersonaOpen((v) => !v)}
-          className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto"
+          className="min-h-[40px] inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto"
         >
           <UserCheck className="w-4 h-4 text-blue-600" />
           <span>
@@ -803,112 +894,261 @@ export function AiStudioView({
         </div>
       )}
 
-      {/* Campaign Brief Form */}
-      <form
-        onSubmit={handleGenerate}
-        className="bg-white border border-slate-200 rounded-xl p-5 space-y-4"
-      >
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1.5">
-              {t.topicLabel}
-            </label>
-            <textarea
-              rows={2}
-              value={topic}
-              onChange={(e) => setTopic(e.target.value)}
-              placeholder={t.topicPlaceholder}
-              className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-lg text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1.5">{t.goalLabel}</label>
-            <textarea
-              rows={2}
-              value={goal}
-              onChange={(e) => setGoal(e.target.value)}
-              className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-lg text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
-            />
-          </div>
-        </div>
-
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pt-1">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {["Facebook Fanpage", "TikTok", "Instagram", "YouTube Shorts", "Hội nhóm Facebook"].map(
-              (platform) => {
-                const active = selectedPlatforms.includes(platform);
-                return (
-                  <button
-                    key={platform}
-                    type="button"
-                    onClick={() => togglePlatform(platform)}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
-                      active
-                        ? "bg-blue-50 border-blue-200 text-blue-700"
-                        : "bg-white border-slate-200 text-slate-600 hover:text-slate-900"
-                    }`}
-                  >
-                    {platform}
-                  </button>
-                );
-              },
-            )}
-          </div>
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap shrink-0"
-          >
-            {loading && <Loader2 className="w-4 h-4 animate-spin" />}
-            <span>{loading ? t.generating : t.generateBtn}</span>
-          </button>
-        </div>
-
-        {error && (
-          <div className="p-3 text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg">
-            {error}
-          </div>
-        )}
-      </form>
-
-      {/* Output Segmented Navigation */}
-      <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl overflow-x-auto no-scrollbar">
-        {[
-          { id: "trend", label: t.trendTab, icon: TrendingUp },
-          { id: "posts", label: t.postsTab, icon: CalendarPlus },
-          { id: "video", label: t.videoTab, icon: Film },
-          { id: "series", label: t.seriesTab, icon: ImageIcon },
+      {/* Grouped + Pinnable Studio Navigation */}
+      <GroupedTabBar
+        lang={lang}
+        section="ai-studio"
+        activeTab={activeTab}
+        onSelectTab={(id) => setActiveTab(id as typeof activeTab)}
+        groups={[
+          { id: "video", labelVi: "Video & Kịch bản", labelEn: "Video & Scripts" },
+          { id: "design", labelVi: "Thiết kế Ảnh & QR", labelEn: "Design & QR" },
+          { id: "campaign", labelVi: "Chiến dịch AI", labelEn: "AI Campaigns" },
+        ]}
+        tabs={[
+          {
+            id: "video-studio",
+            groupId: "video",
+            label: lang === "vi" ? "Tạo Video Nội Bộ (0đ API)" : "Internal Video Studio",
+            icon: Film,
+          },
+          {
+            id: "carousel-studio",
+            groupId: "design",
+            label: lang === "vi" ? "Ảnh Carousel Nhiều Trang" : "Carousel Studio",
+            icon: ImageIcon,
+          },
+          {
+            id: "hook-library",
+            groupId: "video",
+            label: lang === "vi" ? "Kho Hook Theo Ngành" : "Viral Hook Library",
+            icon: BookOpen,
+          },
+          {
+            id: "competitor-swipe",
+            groupId: "video",
+            label: lang === "vi" ? "Thư Viện Đối Thủ" : "Competitor Swipe",
+            icon: TrendingUp,
+          },
+          {
+            id: "voice-remix",
+            groupId: "video",
+            label: lang === "vi" ? "Voice & Trộn 27 Kịch bản" : "Voice & Script Remix",
+            icon: Volume2,
+          },
+          {
+            id: "batch-watermark",
+            groupId: "design",
+            label: lang === "vi" ? "Đóng Dấu & Khung Ảnh" : "Batch Watermark",
+            icon: Shield,
+          },
+          {
+            id: "multi-crop",
+            groupId: "design",
+            label: lang === "vi" ? "Cắt Ảnh 6 Nền Tảng" : "Multi-Platform Crop",
+            icon: Crop,
+          },
+          {
+            id: "menu-pricelist",
+            groupId: "design",
+            label: lang === "vi" ? "Menu & Bảng Giá VietQR" : "Menu & Price List",
+            icon: FileSpreadsheet,
+          },
+          {
+            id: "before-after",
+            groupId: "design",
+            label: lang === "vi" ? "Ảnh Trước–Sau & Feedback" : "Before/After & Reviews",
+            icon: SplitSquareHorizontal,
+          },
+          {
+            id: "warranty-labels",
+            groupId: "design",
+            label: lang === "vi" ? "Bảo Hành & Tem QR" : "Warranty & QR Labels",
+            icon: QrCode,
+          },
+          {
+            id: "lookbook-pitch",
+            groupId: "design",
+            label: lang === "vi" ? "Lookbook Chào Hàng Sỉ" : "Wholesale Lookbook",
+            icon: Presentation,
+          },
+          {
+            id: "gift-vip-card",
+            groupId: "design",
+            label: lang === "vi" ? "Thẻ Quà Tặng & VIP QR" : "Gift & VIP Pass",
+            icon: Gift,
+          },
+          {
+            id: "event-frame",
+            groupId: "design",
+            label: lang === "vi" ? "Khung Avatar & Thiệp Mời" : "Avatar Frame & Invite",
+            icon: Frame,
+          },
+          {
+            id: "policy-guard",
+            groupId: "video",
+            label: lang === "vi" ? "Quét Policy TikTok/FB" : "Policy Guard",
+            icon: ShieldCheck,
+          },
+          { id: "trend", groupId: "campaign", label: t.trendTab, icon: TrendingUp },
+          { id: "posts", groupId: "campaign", label: t.postsTab, icon: CalendarPlus },
+          { id: "video", groupId: "campaign", label: t.videoTab, icon: FileText },
+          { id: "series", groupId: "campaign", label: t.seriesTab, icon: ImageIcon },
           {
             id: "brand-card",
-            label: lang === "vi" ? "Tạo Ảnh Card & QR" : "Brand Card & QR",
+            groupId: "design",
+            label: lang === "vi" ? "Ảnh Card & QR" : "Brand Card & QR",
             icon: Palette,
           },
           {
             id: "teleprompter",
-            label: lang === "vi" ? "Livestream & Teleprompter" : "Live & Teleprompter",
+            groupId: "video",
+            label: lang === "vi" ? "Livestream & Nhắc chữ" : "Live & Teleprompter",
             icon: Radio,
           },
-        ].map((tab) => {
-          const Icon = tab.icon;
-          const active = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id as typeof activeTab)}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                active
-                  ? "bg-white text-slate-900 shadow-xs"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5" />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
-      </div>
+        ]}
+      />
+
+      <Suspense
+        fallback={
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-8 flex items-center justify-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+            <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
+            <span>{lang === "vi" ? "Đang tải công cụ studio..." : "Loading studio tool..."}</span>
+          </div>
+        }
+      >
+
+      {/* Campaign Brief Form — Expanded automatically on Trend/Posts/VideoScript/Series tabs; compact 1-tap toggle on standalone studios */}
+      {(() => {
+        const isStandaloneStudio =
+          activeTab === "video-studio" ||
+          activeTab === "carousel-studio" ||
+          activeTab === "hook-library" ||
+          activeTab === "competitor-swipe" ||
+          activeTab === "voice-remix" ||
+          activeTab === "batch-watermark" ||
+          activeTab === "multi-crop" ||
+          activeTab === "menu-pricelist" ||
+          activeTab === "before-after" ||
+          activeTab === "warranty-labels" ||
+          activeTab === "lookbook-pitch" ||
+          activeTab === "gift-vip-card" ||
+          activeTab === "event-frame" ||
+          activeTab === "policy-guard" ||
+          activeTab === "brand-card" ||
+          activeTab === "teleprompter";
+        const showForm = !isStandaloneStudio || campaignBriefOpen;
+        return (
+          <div className="space-y-2.5">
+            {isStandaloneStudio && (
+              <button
+                type="button"
+                onClick={() => setCampaignBriefOpen((v) => !v)}
+                className="w-full min-h-[44px] px-3.5 py-2.5 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl flex items-center justify-between gap-2 text-left transition-colors"
+              >
+                <span className="flex items-center gap-2 text-xs font-semibold text-slate-800 min-w-0">
+                  <Sparkles className="w-4 h-4 text-blue-600 shrink-0" />
+                  <span className="truncate">
+                    {lang === "vi"
+                      ? "Tạo chiến dịch nội dung đa kênh bằng AI theo chủ đề"
+                      : "Generate multi-channel AI campaign brief by topic"}
+                  </span>
+                </span>
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 shrink-0">
+                  {campaignBriefOpen
+                    ? lang === "vi"
+                      ? "Thu gọn"
+                      : "Hide"
+                    : lang === "vi"
+                      ? "Mở form"
+                      : "Open"}
+                  {campaignBriefOpen ? (
+                    <ChevronUp className="w-4 h-4" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4" />
+                  )}
+                </span>
+              </button>
+            )}
+
+            {showForm && (
+              <form
+                onSubmit={handleGenerate}
+                className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4"
+              >
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 sm:gap-4">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                      {t.topicLabel}
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={topic}
+                      onChange={(e) => setTopic(e.target.value)}
+                      placeholder={t.topicPlaceholder}
+                      className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-lg text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                      {t.goalLabel}
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={goal}
+                      onChange={(e) => setGoal(e.target.value)}
+                      className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-lg text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-3.5 pt-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[
+                      "Facebook Fanpage",
+                      "TikTok",
+                      "Instagram",
+                      "YouTube Shorts",
+                      "Hội nhóm Facebook",
+                    ].map((platform) => {
+                      const active = selectedPlatforms.includes(platform);
+                      return (
+                        <button
+                          key={platform}
+                          type="button"
+                          onClick={() => togglePlatform(platform)}
+                          className={`min-h-[36px] px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+                            active
+                              ? "bg-blue-50 border-blue-200 text-blue-700"
+                              : "bg-white border-slate-200 text-slate-600 hover:text-slate-900"
+                          }`}
+                        >
+                          {platform}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-60 rounded-xl transition-colors whitespace-nowrap shrink-0"
+                  >
+                    {loading && <Loader2 className="w-4 h-4 animate-spin" />}
+                    <span>{loading ? t.generating : t.generateBtn}</span>
+                  </button>
+                </div>
+
+                {error && (
+                  <div className="p-3 text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg">
+                    {error}
+                  </div>
+                )}
+              </form>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Tab 1: Market Trend Analysis */}
       {activeTab === "trend" && (
@@ -1450,6 +1690,103 @@ export function AiStudioView({
       {activeTab === "teleprompter" && (
         <LivestreamTeleprompterTab lang={lang} persona={persona} />
       )}
+
+      {/* Tab 7: 6-Mode Browser Video AI Studio ("Từ ảnh, video của tôi") */}
+      {activeTab === "video-studio" && (
+        <VideoAiStudioTab
+          lang={lang}
+          accountKey={accountKey}
+          defaultPlanTier={defaultPlanTier}
+          onRequestUpgrade={onRequestUpgrade}
+          onScheduleVideoDraft={(title, caption) => {
+            handleAddToSchedule(
+              `vid-studio-${Date.now()}`,
+              title,
+              caption,
+              "short_video",
+              "TikTok",
+              "Hôm nay · 19:30",
+            );
+          }}
+        />
+      )}
+
+      {/* Tab 8: Voice AI Punctuation Studio, 27-Variant Script Mixer & Series Drama */}
+      {activeTab === "voice-remix" && (
+        <VoiceAndScriptRemixTab
+          lang={lang}
+          accountKey={accountKey}
+          defaultPlanTier={defaultPlanTier}
+          onRequestUpgrade={onRequestUpgrade}
+          onScheduleVariant={(title, body) => {
+            handleAddToSchedule(
+              `voice-var-${Date.now()}`,
+              title,
+              body,
+              "short_video",
+              "TikTok",
+              "Ngày mai · 11:30",
+            );
+          }}
+        />
+      )}
+
+      {/* Tab 9: Policy Guard — Full-Text TikTok & Facebook Violation Scanner */}
+      {activeTab === "policy-guard" && <PolicyGuardTab lang={lang} />}
+
+      {/* Tab 10: Industry Viral Hook & Script Library (1-click inject into Video AI) */}
+      {activeTab === "hook-library" && (
+        <ViralHookLibraryTab
+          lang={lang}
+          onUseHookInVideoStudio={(hook) => {
+            setActiveTab("video-studio");
+            window.setTimeout(() => {
+              window.dispatchEvent(new CustomEvent(VIDEO_STUDIO_INJECT_EVENT, { detail: hook }));
+            }, 60);
+          }}
+        />
+      )}
+
+      {/* Tab 11: Batch Watermark & E-commerce Frame Studio */}
+      {activeTab === "batch-watermark" && <BatchWatermarkStudioTab lang={lang} />}
+
+      {/* Tab 12: Multi-Slide Carousel Post Designer (Item 4) */}
+      {activeTab === "carousel-studio" && <CarouselStudioTab lang={lang} />}
+
+      {/* Tab 13: Competitor Swipe File & Ad Library (Item 7) */}
+      {activeTab === "competitor-swipe" && (
+        <CompetitorSwipeTab
+          lang={lang}
+          onCloneToVideoStudio={(hook) => {
+            setActiveTab("video-studio");
+            window.setTimeout(() => {
+              window.dispatchEvent(new CustomEvent(VIDEO_STUDIO_INJECT_EVENT, { detail: hook }));
+            }, 60);
+          }}
+        />
+      )}
+
+      {/* Tab 14: 1-Tap Multi-Platform Image Cropper (6 exact formats) */}
+      {activeTab === "multi-crop" && <MultiPlatformCropTab lang={lang} />}
+
+      {/* Tab 15: Menu & Price-List Poster Builder with Offline VietQR */}
+      {activeTab === "menu-pricelist" && <MenuPriceListBuilderTab lang={lang} />}
+
+      {/* Tab 16: Before/After Split & 5-Star Feedback Privacy Studio */}
+      {activeTab === "before-after" && <BeforeAfterFeedbackStudioTab lang={lang} />}
+
+      {/* Tab 17: Electronic Warranty Card & Batch Thermal QR Labels */}
+      {activeTab === "warranty-labels" && <WarrantyThermalLabelTab lang={lang} />}
+
+      {/* Tab 18: Interactive Fullscreen Wholesale Lookbook & Pitch Deck */}
+      {activeTab === "lookbook-pitch" && <WholesaleLookbookTab lang={lang} />}
+
+      {/* Tab 19: E-Gift Card & VIP Membership Pass Designer */}
+      {activeTab === "gift-vip-card" && <GiftCardVipPassTab lang={lang} />}
+
+      {/* Tab 20: Campaign Avatar Frame & Event Invitation QR Studio */}
+      {activeTab === "event-frame" && <EventInviteAvatarFrameTab lang={lang} />}
+      </Suspense>
     </div>
   );
 }

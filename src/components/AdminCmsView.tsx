@@ -24,6 +24,7 @@ import {
   Wand2,
 } from "lucide-react";
 import { TRANSLATIONS } from "../i18n/translations";
+import { AdminCreditsPanel } from "./AdminCreditsPanel";
 import type {
   CmsAuditLog,
   Language,
@@ -1717,13 +1718,16 @@ export function AdminCmsView({
 
       {/* TAB: SaaS Customers, Licenses & Partners */}
       {activeTab === "saas-customers" && (
-        <SaaSCustomerManagerPanel
-          key={ownerNamespace}
-          lang={lang}
-          ownerNamespace={ownerNamespace}
-          isDemoMode={isDemoMode}
-          onNotify={onNotify}
-        />
+        <div className="space-y-6">
+          <AdminCreditsPanel lang={lang} defaultAccountEmail={ownerNamespace} />
+          <SaaSCustomerManagerPanel
+            key={ownerNamespace}
+            lang={lang}
+            ownerNamespace={ownerNamespace}
+            isDemoMode={isDemoMode}
+            onNotify={onNotify}
+          />
+        </div>
       )}
 
       {/* TAB: Content Approval */}

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   BellRing,
   Check,
@@ -45,14 +45,66 @@ import {
   saveProductCatalog,
   type CatalogProduct,
 } from "../utils/productCatalog";
-import { AffiliatesCommissionTab } from "./AffiliatesCommissionTab";
-import { B2BQuotationBuilder } from "./B2BQuotationBuilder";
-import { B2BSalesKanbanTab } from "./B2BSalesKanbanTab";
-import { CogsPricingCalculator } from "./CogsPricingCalculator";
 import { GoogleSheetsSyncModal } from "./GoogleSheetsSyncModal";
-import { OrdersAndLabelsTab } from "./OrdersAndLabelsTab";
-import { SupplyAndRecurringTab } from "./SupplyAndRecurringTab";
-import { UnifiedInboxTab } from "./UnifiedInboxTab";
+import { GroupedTabBar } from "./GroupedTabBar";
+
+const AffiliatesCommissionTab = lazy(() =>
+  import("./AffiliatesCommissionTab").then((m) => ({ default: m.AffiliatesCommissionTab })),
+);
+const B2BQuotationBuilder = lazy(() =>
+  import("./B2BQuotationBuilder").then((m) => ({ default: m.B2BQuotationBuilder })),
+);
+const B2BReceivablesTab = lazy(() =>
+  import("./B2BReceivablesTab").then((m) => ({ default: m.B2BReceivablesTab })),
+);
+const B2BSalesKanbanTab = lazy(() =>
+  import("./B2BSalesKanbanTab").then((m) => ({ default: m.B2BSalesKanbanTab })),
+);
+const BatchExpiryRadarTab = lazy(() =>
+  import("./BatchExpiryRadarTab").then((m) => ({ default: m.BatchExpiryRadarTab })),
+);
+const CogsPricingCalculator = lazy(() =>
+  import("./CogsPricingCalculator").then((m) => ({ default: m.CogsPricingCalculator })),
+);
+const DailySalesTasksTab = lazy(() =>
+  import("./DailySalesTasksTab").then((m) => ({ default: m.DailySalesTasksTab })),
+);
+const EcomProfitSimulatorTab = lazy(() =>
+  import("./EcomProfitSimulatorTab").then((m) => ({ default: m.EcomProfitSimulatorTab })),
+);
+const LinkBioMiniShopTab = lazy(() =>
+  import("./LinkBioMiniShopTab").then((m) => ({ default: m.LinkBioMiniShopTab })),
+);
+const LuckyWheelMiniGameTab = lazy(() =>
+  import("./LuckyWheelMiniGameTab").then((m) => ({ default: m.LuckyWheelMiniGameTab })),
+);
+const OrdersAndLabelsTab = lazy(() =>
+  import("./OrdersAndLabelsTab").then((m) => ({ default: m.OrdersAndLabelsTab })),
+);
+const QuickContractReceiptTab = lazy(() =>
+  import("./QuickContractReceiptTab").then((m) => ({ default: m.QuickContractReceiptTab })),
+);
+const RfmSegmentationTab = lazy(() =>
+  import("./RfmSegmentationTab").then((m) => ({ default: m.RfmSegmentationTab })),
+);
+const SaasAffiliatePortalTab = lazy(() =>
+  import("./SaasAffiliatePortalTab").then((m) => ({ default: m.SaasAffiliatePortalTab })),
+);
+const SalesPlaybookTab = lazy(() =>
+  import("./SalesPlaybookTab").then((m) => ({ default: m.SalesPlaybookTab })),
+);
+const SupplyAndRecurringTab = lazy(() =>
+  import("./SupplyAndRecurringTab").then((m) => ({ default: m.SupplyAndRecurringTab })),
+);
+const UnifiedInboxTab = lazy(() =>
+  import("./UnifiedInboxTab").then((m) => ({ default: m.UnifiedInboxTab })),
+);
+const VCardBusinessCardTab = lazy(() =>
+  import("./VCardBusinessCardTab").then((m) => ({ default: m.VCardBusinessCardTab })),
+);
+const VouchersLoyaltyTab = lazy(() =>
+  import("./VouchersLoyaltyTab").then((m) => ({ default: m.VouchersLoyaltyTab })),
+);
 
 interface NetworkCrmViewProps {
   lang: Language;
@@ -70,9 +122,21 @@ interface NetworkCrmViewProps {
 
 const VALID_CRM_TABS = [
   "crm",
+  "daily-tasks",
   "orders",
+  "bio-minishop",
+  "lucky-wheel",
+  "sales-playbook",
+  "rfm-segments",
+  "vcard-qr",
+  "ecom-profit",
+  "quick-contract",
+  "b2b-receivables",
+  "batch-expiry",
+  "vouchers-loyalty",
   "supply-recurring",
   "affiliates",
+  "saas-affiliate",
   "kanban",
   "inbox",
   "comment-crm",
@@ -681,10 +745,10 @@ export function NetworkCrmView({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3 sm:gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">{t.heading}</h1>
-          <p className="mt-1 text-sm text-slate-600">{t.subtitle}</p>
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">{t.heading}</h1>
+          <p className="mt-0.5 text-xs sm:text-sm text-slate-600">{t.subtitle}</p>
         </div>
 
         <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
@@ -741,63 +805,137 @@ export function NetworkCrmView({
         />
       )}
 
-      {/* Segmented Navigation: CRM | B2B Kanban | Unified Inbox & /Macros | Comment-to-CRM | Smart 7-Day Drip | Catalog & PDF Quote */}
-      <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl overflow-x-auto no-scrollbar">
-        {[
+      {/* Grouped + Pinnable CRM & Sales Navigation */}
+      <GroupedTabBar
+        lang={lang}
+        section="network-crm"
+        activeTab={activeTab}
+        onSelectTab={(id) => setActiveTab(id as typeof activeTab)}
+        groups={[
+          { id: "sales", labelVi: "Bán hàng & Đơn", labelEn: "Sales & Orders" },
+          { id: "finance", labelVi: "Tài chính & Kho", labelEn: "Finance & Stock" },
+          { id: "customers", labelVi: "Khách hàng & CTV", labelEn: "Customers & Partners" },
+        ]}
+        tabs={[
           {
             id: "crm",
+            groupId: "customers",
             label: lang === "vi" ? `Danh bạ (${contacts.length})` : `CRM (${contacts.length})`,
           },
           {
+            id: "daily-tasks",
+            groupId: "sales",
+            label: lang === "vi" ? "Việc Sale hôm nay" : "Daily Tasks",
+          },
+          {
             id: "orders",
+            groupId: "sales",
             label: lang === "vi" ? "Đơn & VietQR" : "Orders & VietQR",
           },
           {
+            id: "bio-minishop",
+            groupId: "sales",
+            label: lang === "vi" ? "Link Bio Mini-Shop" : "Bio Mini-Shop",
+          },
+          {
+            id: "lucky-wheel",
+            groupId: "sales",
+            label: lang === "vi" ? "Vòng Quay & Thẻ Cào" : "Lucky Wheel",
+          },
+          {
+            id: "sales-playbook",
+            groupId: "sales",
+            label: lang === "vi" ? "Kịch Bản Chốt Sales" : "Sales Playbook",
+          },
+          {
+            id: "rfm-segments",
+            groupId: "customers",
+            label: lang === "vi" ? "Phân Tệp RFM" : "RFM Segments",
+          },
+          {
+            id: "vcard-qr",
+            groupId: "customers",
+            label: lang === "vi" ? "Danh Thiếp QR" : "vCard QR",
+          },
+          {
+            id: "ecom-profit",
+            groupId: "finance",
+            label: lang === "vi" ? "Lãi Lỗ Sàn & Ads" : "E-Com Profit & ROAS",
+          },
+          {
+            id: "quick-contract",
+            groupId: "finance",
+            label: lang === "vi" ? "Đặt Cọc & Hợp Đồng" : "Contract & Sign",
+          },
+          {
+            id: "b2b-receivables",
+            groupId: "finance",
+            label: lang === "vi" ? "Công Nợ & Nhắc QR" : "B2B Receivables",
+          },
+          {
+            id: "batch-expiry",
+            groupId: "finance",
+            label: lang === "vi" ? "Lô Hàng & Cận Date" : "Batch & Expiry",
+          },
+          {
+            id: "vouchers-loyalty",
+            groupId: "customers",
+            label: lang === "vi" ? "Voucher & VIP" : "Vouchers & VIP",
+          },
+          {
             id: "supply-recurring",
+            groupId: "finance",
             label: lang === "vi" ? "Định Kỳ & Kho Nhân" : "Recurring & BOM",
           },
           {
             id: "affiliates",
+            groupId: "customers",
             label: lang === "vi" ? "CTV & Hoa Hồng" : "Affiliates",
           },
           {
+            id: "saas-affiliate",
+            groupId: "customers",
+            label: lang === "vi" ? "CTV Bán SaaS (30%)" : "SaaS Partner (30%)",
+          },
+          {
             id: "kanban",
+            groupId: "customers",
             label: lang === "vi" ? "Pipeline Sỉ" : "B2B Kanban",
           },
           {
             id: "inbox",
+            groupId: "sales",
             label: lang === "vi" ? "Hộp Thư /Macros" : "Inbox /Macros",
           },
           {
             id: "comment-crm",
+            groupId: "sales",
             label: lang === "vi" ? "Quét Bình Luận" : "Comment Shield",
           },
           {
             id: "drip-funnel",
+            groupId: "customers",
             label: lang === "vi" ? "Phễu 1→3→7" : "7-Day Drip",
           },
           {
             id: "catalog",
+            groupId: "finance",
             label:
               lang === "vi"
                 ? `Kho & PDF (${catalog.length})`
                 : `Catalog & PDF (${catalog.length})`,
           },
-        ].map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => setActiveTab(tab.id as typeof activeTab)}
-            className={`min-h-[40px] px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
-              activeTab === tab.id
-                ? "bg-white text-slate-900 shadow-xs"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
+        ]}
+      />
+
+      <Suspense
+        fallback={
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-8 flex items-center justify-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+            <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
+            <span>{lang === "vi" ? "Đang tải phân hệ CRM..." : "Loading CRM workspace..."}</span>
+          </div>
+        }
+      >
 
       {importFeedback && (
         <div className="p-3.5 text-xs text-blue-800 bg-blue-50 border border-blue-200 rounded-lg flex items-center justify-between gap-3">
@@ -811,6 +949,44 @@ export function NetworkCrmView({
           </button>
         </div>
       )}
+
+      {activeTab === "bio-minishop" && (
+        <LinkBioMiniShopTab
+          lang={lang}
+          catalog={catalog}
+          onOpenSelfOrderPortal={onOpenSelfOrderPortal}
+          onFeedback={setImportFeedback}
+        />
+      )}
+
+      {activeTab === "lucky-wheel" && (
+        <LuckyWheelMiniGameTab
+          lang={lang}
+          ownerId={ownerId}
+          onCaptureLead={(leads) => {
+            onImportContacts(leads);
+            setImportFeedback(
+              `Đã tự động lưu khách trúng thưởng "${leads[0]?.fullName}" vào Danh bạ CRM!`,
+            );
+          }}
+        />
+      )}
+
+      {activeTab === "sales-playbook" && <SalesPlaybookTab lang={lang} />}
+
+      {activeTab === "rfm-segments" && (
+        <RfmSegmentationTab lang={lang} contacts={contacts} />
+      )}
+
+      {activeTab === "vcard-qr" && <VCardBusinessCardTab lang={lang} />}
+
+      {activeTab === "ecom-profit" && <EcomProfitSimulatorTab lang={lang} />}
+
+      {activeTab === "quick-contract" && <QuickContractReceiptTab lang={lang} />}
+
+      {activeTab === "b2b-receivables" && <B2BReceivablesTab lang={lang} />}
+
+      {activeTab === "batch-expiry" && <BatchExpiryRadarTab lang={lang} />}
 
       {/* TAB 1.5: Auto-Recurring B2B/B2C Coffee Subscriptions & Green Bean BOM Auto-PO */}
       {activeTab === "supply-recurring" && (
@@ -2048,6 +2224,21 @@ export function NetworkCrmView({
         />
       )}
 
+      {/* TAB: Daily CRM Sales Checklist (Orders, Birthdays, Reorders & Custom Tasks) */}
+      {activeTab === "daily-tasks" && (
+        <DailySalesTasksTab
+          lang={lang}
+          contacts={contacts}
+          onFeedback={setImportFeedback}
+          onJumpOrders={() => setActiveTab("orders")}
+        />
+      )}
+
+      {/* TAB: Vouchers / Promo Codes & Loyalty VIP Points */}
+      {activeTab === "vouchers-loyalty" && (
+        <VouchersLoyaltyTab lang={lang} onFeedback={setImportFeedback} />
+      )}
+
       {/* TAB: Affiliates / CTV & Referral Commission Program */}
       {activeTab === "affiliates" && (
         <AffiliatesCommissionTab
@@ -2056,6 +2247,10 @@ export function NetworkCrmView({
           onFeedback={setImportFeedback}
         />
       )}
+
+      {/* TAB: SaaS Software Affiliate Portal (25-30% Commission & VietQR Payout) */}
+      {activeTab === "saas-affiliate" && <SaasAffiliatePortalTab lang={lang} />}
+      </Suspense>
     </div>
   );
 }

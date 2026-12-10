@@ -26,8 +26,12 @@ import {
   exportPerformancePdf,
   exportPerformanceWord,
 } from "../utils/exportReports";
+import { ChannelHealthPanel } from "./ChannelHealthPanel";
 import { GoogleSheetsSyncModal } from "./GoogleSheetsSyncModal";
+import { MiniPnlLedgerTab } from "./MiniPnlLedgerTab";
+import { RoasBreakEvenCalculator } from "./RoasBreakEvenCalculator";
 import { RoiProfitSection } from "./RoiProfitSection";
+import { UtmCampaignTrackerSection } from "./UtmCampaignTrackerSection";
 
 interface AnalyticsViewProps {
   lang: Language;
@@ -180,6 +184,8 @@ export function AnalyticsView({ lang, fanpages, posts, contacts }: AnalyticsView
 
       {/* Interactive ROI & Ad-Spend Saved Financial Calculator */}
       <RoiProfitSection lang={lang} fanpages={fanpages} contacts={contacts} />
+
+      <MiniPnlLedgerTab lang={lang} />
 
       {/* Charts Grid */}
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
@@ -353,6 +359,15 @@ export function AnalyticsView({ lang, fanpages, posts, contacts }: AnalyticsView
           </div>
         )}
       </div>
+
+      {/* Internal Channel Health & Smart 7-Day Cadence Advisor (Item 8) */}
+      <ChannelHealthPanel lang={lang} fanpages={fanpages} posts={posts} contacts={contacts} />
+
+      {/* UTM Campaign Link Attribution & Conversion Report */}
+      <UtmCampaignTrackerSection lang={lang} />
+
+      {/* ROAS & Break-Even Ads Calculator */}
+      <RoasBreakEvenCalculator lang={lang} />
     </div>
   );
 }

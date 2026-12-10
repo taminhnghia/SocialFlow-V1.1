@@ -7,30 +7,47 @@ import {
   Building2,
   Calculator,
   CalendarDays,
+  CheckSquare,
   ClipboardList,
+  Crown,
+  FileBarChart2,
   FileSpreadsheet,
   FileText,
+  Film,
   Flame,
   FlaskConical,
+  HardDriveDownload,
   History,
   Inbox,
   Kanban,
   Landmark,
+  Mic,
   Package,
   Palette,
+  Printer,
   QrCode,
   Radio,
   Repeat,
   Search,
   ShieldCheck,
   Sparkles,
+  Star,
   Store,
+  Tag,
   Truck,
+  Type,
   User,
   UserCog,
+  Wallet,
   X,
 } from "lucide-react";
 import type { ContactLead, FanpageAccount, Language, NavSection, ScheduledPost } from "../types/app";
+import {
+  loadPinnedToolIds,
+  normalizeVietnameseSearch,
+  PINNED_TOOLS_EVENT,
+  togglePinnedToolId,
+} from "../utils/pinnedTools";
 import { formatVnd, loadProductCatalog } from "../utils/productCatalog";
 
 interface CommandPaletteModalProps {
@@ -51,6 +68,10 @@ interface CommandPaletteModalProps {
   onOpenRoasterMode?: () => void;
   onOpenAccountModal?: () => void;
   onToggleDarkMode?: () => void;
+  onOpenBrandKit?: () => void;
+  onOpenBackup?: () => void;
+  onOpenExecutiveReport?: () => void;
+  onToggleFontScale?: () => void;
   onExportCeoWord?: () => void;
   onExportCeoPdf?: () => void;
   onExportCeoExcel?: () => void;
@@ -60,6 +81,7 @@ interface CommandPaletteModalProps {
 
 interface CommandItem {
   id: string;
+  pinKey?: string;
   group: string;
   title: string;
   subtitle: string;
@@ -86,6 +108,10 @@ export function CommandPaletteModal({
   onOpenRoasterMode,
   onOpenAccountModal,
   onToggleDarkMode,
+  onOpenBrandKit,
+  onOpenBackup,
+  onOpenExecutiveReport,
+  onToggleFontScale,
   onExportCeoWord,
   onExportCeoPdf,
   onExportCeoExcel,
@@ -94,12 +120,20 @@ export function CommandPaletteModal({
 }: CommandPaletteModalProps) {
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
+  const [pinnedIds, setPinnedIds] = useState<string[]>(() => loadPinnedToolIds());
   const inputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const sync = () => setPinnedIds(loadPinnedToolIds());
+    window.addEventListener(PINNED_TOOLS_EVENT, sync);
+    return () => window.removeEventListener(PINNED_TOOLS_EVENT, sync);
+  }, []);
 
   useEffect(() => {
     if (open) {
       setQuery("");
       setActiveIndex(0);
+      setPinnedIds(loadPinnedToolIds());
       window.setTimeout(() => inputRef.current?.focus(), 30);
     }
   }, [open]);
@@ -135,6 +169,274 @@ export function CommandPaletteModal({
         keywords: "ket noi mxh mang xa hoi facebook tiktok instagram youtube threads zalo oa webhook make n8n zapier cau hinh trang vercel",
         icon: Radio,
         action: () => go("connections"),
+      },
+      {
+        id: "tool-daily-sales-tasks",
+        group: lang === "vi" ? "Tiện ích Bán hàng" : "Sales Utilities",
+        title:
+          lang === "vi"
+            ? "Bảng Việc Cần Làm Hôm Nay cho Sale & Chúc Sinh Nhật VIP"
+            : "Daily Sales Checklist & VIP Birthday Wishes",
+        subtitle: "CRM & Báo Giá · Tự gom đơn chờ thu, khách sắp sinh nhật + mã giảm giá & lịch chăm lại",
+        keywords: "viec sale hom nay daily tasks checklist sinh nhat vip chuc mung don cho thu",
+        icon: CheckSquare,
+        action: () => go("network-crm", "daily-tasks"),
+      },
+      {
+        id: "tool-vouchers-loyalty",
+        group: lang === "vi" ? "Tiện ích Bán hàng" : "Sales Utilities",
+        title:
+          lang === "vi"
+            ? "Mã Giảm Giá (Voucher) & Tích Điểm Hạng Khách VIP (Member → Diamond)"
+            : "Promo Vouchers & VIP Loyalty Tiers",
+        subtitle: "CRM & Báo Giá · Tạo mã %, tiền mặt, freeship dùng ngay trên ?order=1 & theo dõi điểm VIP",
+        keywords: "voucher ma giam gia khuyen mai freeship tich diem loyalty hang vip member silver gold diamond",
+        icon: Tag,
+        action: () => go("network-crm", "vouchers-loyalty"),
+      },
+      {
+        id: "tool-batch-thermal-print",
+        group: lang === "vi" ? "Tiện ích Bán hàng" : "Sales Utilities",
+        title:
+          lang === "vi"
+            ? "In Hàng Loạt Phiếu Giao Hàng Nhiệt K80 & A6 (Có Mã Vạch + VietQR)"
+            : "Batch Thermal Receipt & Shipping Label Print (K80 / A6)",
+        subtitle: "Sổ Đơn · In liên tục nhiều đơn đã chọn khổ K80 hoặc A6 kèm logo White-Label & QR tra cứu",
+        keywords: "in nhiet k80 a6 in hang loat phieu giao hang hoa don ma vach barcode thermal print",
+        icon: Printer,
+        action: () => go("network-crm", "orders"),
+      },
+      {
+        id: "tool-mini-pnl-ledger",
+        group: lang === "vi" ? "Tài chính & ROI" : "Finance & ROI",
+        title:
+          lang === "vi"
+            ? "Sổ Thu–Chi & Bảng Lãi/Lỗ Thực Tế Theo Kênh (Mini P&L + ROAS + Excel)"
+            : "Cashbook & Real Net Profit Mini P&L Ledger",
+        subtitle: "Phân tích & ROI · Tự nối Doanh thu + COGS với chi phí FB/TikTok Ads, ship, bao bì & xuất .XLSX",
+        keywords: "so thu chi pnl lai lo thuc te chi phi quang cao fb ads tiktok ads roas bien loi nhuan excel",
+        icon: Wallet,
+        action: () => go("analytics"),
+      },
+      {
+        id: "tool-whitelabel-presets",
+        group: lang === "vi" ? "Thương hiệu & Ngành hàng" : "Branding & Presets",
+        title:
+          lang === "vi"
+            ? "Preset 6 Ngành Hàng 1-Chạm & White-Label Thương Hiệu Riêng (Pro/Agency)"
+            : "1-Click 6-Industry Presets & Custom White-Label Studio",
+        subtitle: "Bảo mật & Tích hợp · Đổi bộ SKU/Macros/Voucher theo ngành & thay Logo, màu, tên shop riêng",
+        keywords: "white label thuong hieu rieng logo doi ten mau sac preset nganh hang thoi trang my pham spa fb",
+        icon: Crown,
+        action: () => go("security-cloud"),
+      },
+      {
+        id: "tool-video-ai-6modes",
+        pinKey: "ai-studio:video-studio",
+        group: lang === "vi" ? "Tạo Video & Thiết Kế (0đ)" : "Video & Design (0đ)",
+        title:
+          lang === "vi"
+            ? "Tạo Video Nội Bộ 6 Chế Độ (Ảnh, Upload, Clip AI, Cắt dài, Việt hoá, Trộn loạt)"
+            : "Internal Video Studio — 6 Creation Modes",
+        subtitle: "AI Studio · Ghi âm Mic, LUT màu, nhạc nền, logo & xuất 3 tỷ lệ 9:16/1:1/16:9",
+        keywords: "tao video ai tu anh video tai len clip ai cat video dai viet hoa douyin tron clip hang loat webm ghi am mic",
+        icon: Film,
+        action: () => go("ai-studio", "video-studio"),
+      },
+      {
+        id: "tool-carousel-studio",
+        pinKey: "ai-studio:carousel-studio",
+        group: lang === "vi" ? "Tạo Video & Thiết Kế (0đ)" : "Video & Design (0đ)",
+        title: lang === "vi" ? "Thiết Kế Ảnh Carousel Nhiều Trang (FB / IG / TikTok)" : "Multi-Slide Carousel Studio",
+        subtitle: "AI Studio · Tạo bộ slide vuốt ngang 4:5 / 1:1 & xuất trọn bộ PNG",
+        keywords: "carousel anh nhieu trang slide vuot ngang facebook instagram tiktok",
+        icon: Palette,
+        action: () => go("ai-studio", "carousel-studio"),
+      },
+      {
+        id: "tool-multi-crop",
+        pinKey: "ai-studio:multi-crop",
+        group: lang === "vi" ? "Tạo Video & Thiết Kế (0đ)" : "Video & Design (0đ)",
+        title: lang === "vi" ? "Cắt Ảnh Đa Nền Tảng 1 Chạm (6 Chuẩn FB, TikTok, Shopee, Zalo, YouTube)" : "1-Tap 6-Format Image Cropper",
+        subtitle: "AI Studio · Từ 1 ảnh gốc xuất đồng loạt 6 khung chuẩn không méo hình",
+        keywords: "cat anh da nen tang crop fb cover avatar tiktok shopee zalo oa youtube thumbnail",
+        icon: Palette,
+        action: () => go("ai-studio", "multi-crop"),
+      },
+      {
+        id: "tool-menu-pricelist",
+        pinKey: "ai-studio:menu-pricelist",
+        group: lang === "vi" ? "Tạo Video & Thiết Kế (0đ)" : "Video & Design (0đ)",
+        title: lang === "vi" ? "Thiết Kế Menu & Bảng Giá Bán Hàng Kèm VietQR" : "Menu & Price-List VietQR Builder",
+        subtitle: "AI Studio · Đồng bộ giá sỉ/lẻ từ Kho SP, xuất Poster 4:5 & Story 9:16 có QR thanh toán",
+        keywords: "menu bang gia poster vietqr quan cafe tra sua gia si le",
+        icon: FileSpreadsheet,
+        action: () => go("ai-studio", "menu-pricelist"),
+      },
+      {
+        id: "tool-before-after",
+        pinKey: "ai-studio:before-after",
+        group: lang === "vi" ? "Tạo Video & Thiết Kế (0đ)" : "Video & Design (0đ)",
+        title: lang === "vi" ? "Studio Ảnh Trước–Sau & Feedback 5 Sao (Tự Che SĐT)" : "Before/After & 5-Star Feedback Studio",
+        subtitle: "AI Studio · Ghép ảnh Before/After hoặc thẻ đánh giá khách hàng kèm che mờ SĐT bảo mật",
+        keywords: "truoc sau before after feedback 5 sao danh gia khach hang che sdt lam mo",
+        icon: Palette,
+        action: () => go("ai-studio", "before-after"),
+      },
+      {
+        id: "tool-warranty-labels",
+        pinKey: "ai-studio:warranty-labels",
+        group: lang === "vi" ? "Tạo Video & Thiết Kế (0đ)" : "Video & Design (0đ)",
+        title: lang === "vi" ? "Phiếu Bảo Hành Điện Tử HD & Tem Nhãn QR In Nhiệt" : "Warranty Cards & Thermal QR Labels",
+        subtitle: "AI Studio · Cấp phiếu bảo hành ảnh HD kèm sổ tra cứu Serial & in loạt tem 50×30/80×80/A6",
+        keywords: "bao hanh dien tu serial tem nhan in nhiet 50x30 80x80 a6 qr ma vach",
+        icon: QrCode,
+        action: () => go("ai-studio", "warranty-labels"),
+      },
+      {
+        id: "tool-lookbook-pitch",
+        pinKey: "ai-studio:lookbook-pitch",
+        group: lang === "vi" ? "Tạo Video & Thiết Kế (0đ)" : "Video & Design (0đ)",
+        title: lang === "vi" ? "Lookbook & Slide Chào Hàng Đại Lý Toàn Màn Hình" : "Wholesale Lookbook & Pitch Deck",
+        subtitle: "AI Studio · Trình chiếu catalog sỉ toàn màn hình trên iPad/Mobile & xuất trọn bộ slide PNG",
+        keywords: "lookbook slide chao hang dai ly pitch deck catalog si chiet khau",
+        icon: FileText,
+        action: () => go("ai-studio", "lookbook-pitch"),
+      },
+      {
+        id: "tool-gift-vip-card",
+        pinKey: "ai-studio:gift-vip-card",
+        group: lang === "vi" ? "Tạo Video & Thiết Kế (0đ)" : "Video & Design (0đ)",
+        title: lang === "vi" ? "Studio Thẻ Quà Tặng (E-Gift Card) & Thẻ Thành Viên VIP" : "E-Gift Card & VIP Pass Studio",
+        subtitle: "AI Studio · Cá nhân hóa tên khách, mệnh giá, hạn dùng & mã QR đổi ưu đãi gửi Zalo",
+        keywords: "the qua tang gift card the vip thanh vien sinh nhat qr",
+        icon: Crown,
+        action: () => go("ai-studio", "gift-vip-card"),
+      },
+      {
+        id: "tool-event-frame",
+        pinKey: "ai-studio:event-frame",
+        group: lang === "vi" ? "Tạo Video & Thiết Kế (0đ)" : "Video & Design (0đ)",
+        title: lang === "vi" ? "Khung Avatar Chiến Dịch & Thiệp Mời Khai Trương QR" : "Campaign Avatar Frame & Event Invite",
+        subtitle: "AI Studio · Tạo khung viền Avatar 1080×1080 đồng bộ đội ngũ & thiệp mời sự kiện có QR",
+        keywords: "khung avatar chien dich thiep moi khai truong workshop su kien qr",
+        icon: Sparkles,
+        action: () => go("ai-studio", "event-frame"),
+      },
+      {
+        id: "tool-ecom-profit",
+        pinKey: "network-crm:ecom-profit",
+        group: lang === "vi" ? "Tài chính & Vận hành" : "Finance & Ops",
+        title: lang === "vi" ? "Máy Tính Lãi Lỗ Sàn (Shopee, TikTok Shop) & ROAS Hòa Vốn" : "E-Com & Ads Profit Simulator",
+        subtitle: "CRM · Tự trừ phí sàn, tỷ lệ hoàn hàng, thuế & Ads để tìm ROAS hòa vốn và giá bán an toàn",
+        keywords: "lai lo san shopee tiktok shop lazada roas hoa von cpa ads bien loi nhuan",
+        icon: Calculator,
+        action: () => go("network-crm", "ecom-profit"),
+      },
+      {
+        id: "tool-b2b-receivables",
+        pinKey: "network-crm:b2b-receivables",
+        group: lang === "vi" ? "Tài chính & Vận hành" : "Finance & Ops",
+        title: lang === "vi" ? "Sổ Công Nợ Đại Lý & Nhắc Thanh Toán VietQR 1 Chạm" : "B2B Receivables & VietQR Reminders",
+        subtitle: "CRM · Theo dõi công nợ 7–30 ngày, lọc quá hạn & tạo tin nhắn nhắc khéo kèm VietQR",
+        keywords: "cong no dai ly nhac thanh toan qua han vietqr thu no si",
+        icon: Wallet,
+        action: () => go("network-crm", "b2b-receivables"),
+      },
+      {
+        id: "tool-batch-expiry",
+        pinKey: "network-crm:batch-expiry",
+        group: lang === "vi" ? "Tài chính & Vận hành" : "Finance & Ops",
+        title: lang === "vi" ? "Quản Lý Lô Hàng & Cảnh Báo Cận Date (FEFO)" : "Inventory Batch & Expiry Radar",
+        subtitle: "CRM · Lọc lô còn ≤15–60 ngày, đo vốn tồn đọng & tạo bài Flash Sale xả kho 1 chạm",
+        keywords: "lo hang can date han su dung hsd fefo ton kho xa kho flash sale",
+        icon: Package,
+        action: () => go("network-crm", "batch-expiry"),
+      },
+      {
+        id: "tool-quick-contract",
+        pinKey: "network-crm:quick-contract",
+        group: lang === "vi" ? "Tài chính & Vận hành" : "Finance & Ops",
+        title: lang === "vi" ? "Biên Bản Đặt Cọc & Hợp Đồng Sỉ Ký Tay Trên Mobile" : "Quick Deposit Receipt & Contract Sign",
+        subtitle: "CRM · Ký tay cảm ứng 2 bên trực tiếp trên màn hình & xuất bản A4 có QR xác thực",
+        keywords: "bien ban dat coc hop dong si ky tay chu ky dien tu xac nhan thanh toan a4",
+        icon: FileText,
+        action: () => go("network-crm", "quick-contract"),
+      },
+      {
+        id: "tool-rfm-segments",
+        pinKey: "network-crm:rfm-segments",
+        group: lang === "vi" ? "Tiện ích Bán hàng" : "Sales Utilities",
+        title: lang === "vi" ? "Phân Tệp Khách Hàng Thông Minh RFM (VIP, Mới, Sắp Rời Bỏ)" : "RFM Customer Segmentation",
+        subtitle: "CRM · Tự phân 4 tệp khách từ lịch sử đơn & copy kịch bản chăm sóc cá nhân hóa",
+        keywords: "rfm phan tep khach hang vip sap roi bo cham lai csv",
+        icon: User,
+        action: () => go("network-crm", "rfm-segments"),
+      },
+      {
+        id: "tool-vcard-qr",
+        pinKey: "network-crm:vcard-qr",
+        group: lang === "vi" ? "Tiện ích Bán hàng" : "Sales Utilities",
+        title: lang === "vi" ? "Danh Thiếp Điện Tử & QR Lưu Danh Bạ 1 Chạm (vCard)" : "Digital Business Card & vCard QR",
+        subtitle: "CRM · Xuất ảnh danh thiếp 4 phong cách + file .VCF quét là lưu thẳng vào điện thoại",
+        keywords: "danh thiep dien tu vcard qr luu danh ba vcf business card",
+        icon: QrCode,
+        action: () => go("network-crm", "vcard-qr"),
+      },
+      {
+        id: "tool-campaign-hub",
+        pinKey: "scheduler:campaign-hub",
+        group: lang === "vi" ? "Lịch & Chiến dịch" : "Schedule & Campaigns",
+        title: lang === "vi" ? "Trung Tâm Điều Phối Chiến Dịch Sale & Đếm Ngược" : "Mega-Sale Launch Hub & Countdown",
+        subtitle: "Lịch đăng · Đồng hồ đếm ngược 4 số, preset 12/12–Tết & checklist liên phòng ban",
+        keywords: "dem nguoc sale mega sale chien dich countdown checklist tet 12/12",
+        icon: Flame,
+        action: () => go("scheduler", "campaign-hub"),
+      },
+      {
+        id: "tool-shift-kpi",
+        pinKey: "scheduler:shift-kpi",
+        group: lang === "vi" ? "Lịch & Chiến dịch" : "Schedule & Campaigns",
+        title: lang === "vi" ? "Chia Ca Trực Page & Tính Thưởng KPI Sales" : "Shift Roster & Sales KPI Tracker",
+        subtitle: "Lịch đăng · Phân 21 ca trực/tuần, chấm công ca, cộng đơn chốt & xuất bảng lương CSV",
+        keywords: "ca truc page cham cong kpi sale luong thuong hoa hong nhan su",
+        icon: CalendarDays,
+        action: () => go("scheduler", "shift-kpi"),
+      },
+      {
+        id: "tool-touchpoint-qr",
+        pinKey: "scheduler:touchpoint-qr",
+        group: lang === "vi" ? "Lịch & Chiến dịch" : "Schedule & Campaigns",
+        title: lang === "vi" ? "Trung Tâm Link UTM & Poster QR Đo Kênh Bán Hàng" : "UTM Links & Printable QR Touchpoints",
+        subtitle: "Lịch đăng · Tạo link UTM & Poster QR cho Standee, Hộp giao hàng, TikTok Bio, Zalo OA",
+        keywords: "utm link qr poster standee hop giao hang do kenh ban hang chuyen doi",
+        icon: QrCode,
+        action: () => go("scheduler", "touchpoint-qr"),
+      },
+      {
+        id: "tool-voice-script-remix",
+        pinKey: "ai-studio:voice-remix",
+        group: lang === "vi" ? "Tạo Video & Thiết Kế (0đ)" : "Video & Design (0đ)",
+        title:
+          lang === "vi"
+            ? "Phòng Thu Voice AI, Chuẩn Hóa Dấu Câu, Trộn 27 Kịch Bản & Series Drama"
+            : "Voice AI Studio, 27-Variant Script Mixer & Series Drama",
+        subtitle: "AI Studio · Tự thêm dấu ngắt nghỉ tiếng Việt, tải .SRT & nhân bản 27 biến thể Hook×CTA",
+        keywords: "voice ai giong doc dau cau ngat nghi srt tron 27 kich ban hook body cta series drama",
+        icon: Mic,
+        action: () => go("ai-studio", "voice-remix"),
+      },
+      {
+        id: "tool-saas-affiliate-portal",
+        group: lang === "vi" ? "Kinh doanh SaaS" : "SaaS Storefront",
+        title:
+          lang === "vi"
+            ? "Chương Trình CTV Bán Phần Mềm SaaS (Link ?ref= · Hoa hồng 25–30% VietQR)"
+            : "SaaS Partner Affiliate Portal (25–30% Commission)",
+        subtitle: "CRM & Báo Giá · Lấy link giới thiệu SocialFlow, theo dõi khách nâng gói & rút hoa hồng VietQR",
+        keywords: "ctv ban phan mem saas affiliate hoa hong 25% 30% rut tien vietqr link gioi thieu",
+        icon: Award,
+        action: () => go("network-crm", "saas-affiliate"),
       },
       ...(onOpenTasteQuiz
         ? [
@@ -525,6 +827,70 @@ export function CommandPaletteModal({
             },
           ]
         : []),
+      ...(onOpenBrandKit
+        ? [
+            {
+              id: "tool-shared-brand-kit",
+              group: lang === "vi" ? "Tiện ích toàn app" : "App-Wide Utilities",
+              title: lang === "vi" ? "Brand Kit Dùng Chung Toàn App (Logo · Màu · VietQR)" : "Shared App-Wide Brand Kit",
+              subtitle: "Đổi 1 chỗ — tự đồng bộ Logo, Hotline, Địa chỉ & VietQR sang mọi Studio & Báo cáo",
+              keywords: "brand kit logo mau thuong hieu hotline vietqr dong bo toan app",
+              icon: Palette,
+              action: () => {
+                onClose();
+                onOpenBrandKit();
+              },
+            },
+          ]
+        : []),
+      ...(onOpenBackup
+        ? [
+            {
+              id: "tool-backup-restore-json",
+              group: lang === "vi" ? "Tiện ích toàn app" : "App-Wide Utilities",
+              title: lang === "vi" ? "Sao Lưu & Chuyển Máy 1-Chạm (.JSON)" : "1-Click Backup & Device Transfer (.JSON)",
+              subtitle: "Tải toàn bộ dữ liệu sản xuất về 1 file .json hoặc khôi phục sang máy mới tức thì",
+              keywords: "sao luu backup chuyen may json khoi phuc restore du lieu du phong",
+              icon: HardDriveDownload,
+              action: () => {
+                onClose();
+                onOpenBackup();
+              },
+            },
+          ]
+        : []),
+      ...(onOpenExecutiveReport
+        ? [
+            {
+              id: "tool-executive-report-1page",
+              group: lang === "vi" ? "Tiện ích toàn app" : "App-Wide Utilities",
+              title: lang === "vi" ? "Báo Cáo Chốt Tuần / Chốt Tháng 1 Trang (PNG & PDF)" : "1-Page Weekly / Monthly Executive Report",
+              subtitle: "Tự gom số liệu toàn app · Xuất ảnh PNG gửi Zalo hoặc in PDF A4 trình sếp/đối tác",
+              keywords: "bao cao chot tuan chot thang 1 trang png pdf zalo tong hop doanh thu cong no",
+              icon: FileBarChart2,
+              action: () => {
+                onClose();
+                onOpenExecutiveReport();
+              },
+            },
+          ]
+        : []),
+      ...(onToggleFontScale
+        ? [
+            {
+              id: "tool-toggle-font-scale",
+              group: lang === "vi" ? "Tiện ích toàn app" : "App-Wide Utilities",
+              title: lang === "vi" ? "Bật / Tắt Chế Độ Cỡ Chữ Lớn (A+)" : "Toggle Large Readability Font Scale (A+)",
+              subtitle: "Phóng chữ toàn app dễ nhìn cả ngày trên điện thoại & máy tính",
+              keywords: "co chu lon font size a+ de doc phong to chu giao dien",
+              icon: Type,
+              action: () => {
+                onClose();
+                onToggleFontScale();
+              },
+            },
+          ]
+        : []),
       ...(onToggleDarkMode
         ? [
             {
@@ -721,17 +1087,20 @@ export function CommandPaletteModal({
   ]);
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return items.slice(0, 14);
+    const q = normalizeVietnameseSearch(query.trim());
+    if (!q) {
+      // Float user-pinned tools to the very top when search is blank
+      const pinned = items.filter((it) => it.pinKey && pinnedIds.includes(it.pinKey));
+      const rest = items.filter((it) => !it.pinKey || !pinnedIds.includes(it.pinKey));
+      return [...pinned, ...rest].slice(0, 18);
+    }
     return items
-      .filter(
-        (it) =>
-          it.title.toLowerCase().includes(q) ||
-          it.subtitle.toLowerCase().includes(q) ||
-          it.keywords.toLowerCase().includes(q),
-      )
-      .slice(0, 14);
-  }, [items, query]);
+      .filter((it) => {
+        const hay = normalizeVietnameseSearch(`${it.title} ${it.subtitle} ${it.keywords} ${it.group}`);
+        return hay.includes(q);
+      })
+      .slice(0, 18);
+  }, [items, query, pinnedIds]);
 
   useEffect(() => {
     setActiveIndex(0);
@@ -745,8 +1114,8 @@ export function CommandPaletteModal({
         className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs"
         onClick={onClose}
       />
-      <div className="relative z-10 w-full max-w-xl bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden">
-        <div className="px-4 py-3 border-b border-slate-200 flex items-center gap-3">
+      <div className="relative z-10 w-full max-w-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl overflow-hidden">
+        <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center gap-3">
           <Search className="w-4 h-4 text-slate-400 shrink-0" />
           <input
             ref={inputRef}
@@ -771,74 +1140,101 @@ export function CommandPaletteModal({
             }}
             placeholder={
               lang === "vi"
-                ? "Tìm công cụ, tên khách, SĐT, mã SKU (VD: Báo giá, Espresso, Tết, Tem)..."
+                ? "Tìm công cụ, khách hàng, SKU (VD: cong no, can date, bao hanh, lai lo, video)..."
                 : "Jump to tool, customer, phone, or SKU..."
             }
-            className="flex-1 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
+            className="flex-1 text-sm bg-transparent text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none"
           />
           <button
             type="button"
             onClick={onClose}
             aria-label="Close search"
-            className="p-1 text-slate-400 hover:text-slate-700 rounded-md"
+            className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-md"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="max-h-[58vh] overflow-y-auto divide-y divide-slate-100">
+        <div className="max-h-[58vh] overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
           {filtered.length > 0 ? (
             filtered.map((item, idx) => {
               const Icon = item.icon;
               const selected = idx === activeIndex;
+              const isPinned = Boolean(item.pinKey && pinnedIds.includes(item.pinKey));
               return (
-                <button
+                <div
                   key={item.id}
-                  type="button"
                   onMouseEnter={() => setActiveIndex(idx)}
-                  onClick={item.action}
-                  className={`w-full text-left px-4 py-3 flex items-center justify-between gap-3 transition-colors ${
-                    selected ? "bg-blue-50" : "hover:bg-slate-50"
+                  className={`w-full px-4 py-2.5 flex items-center justify-between gap-2 transition-colors ${
+                    selected
+                      ? "bg-blue-50 dark:bg-blue-950/50"
+                      : "hover:bg-slate-50 dark:hover:bg-slate-800/60"
                   }`}
                 >
-                  <div className="flex items-center gap-3 min-w-0">
+                  <button
+                    type="button"
+                    onClick={item.action}
+                    className="flex-1 text-left flex items-center gap-3 min-w-0 py-0.5"
+                  >
                     <div
                       className={`p-2 rounded-lg shrink-0 ${
-                        selected ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-600"
+                        selected
+                          ? "bg-blue-600 text-white"
+                          : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
                       }`}
                     >
                       <Icon className="w-4 h-4" />
                     </div>
                     <div className="min-w-0">
-                      <div className="text-xs font-semibold text-slate-900 truncate">
+                      <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
                         {item.title}
                       </div>
-                      <div className="text-[11px] text-slate-500 truncate">{item.subtitle}</div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        {item.subtitle}
+                      </div>
                     </div>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
+                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {item.pinKey && (
+                      <button
+                        type="button"
+                        aria-label={isPinned ? "Bỏ ghim" : "Ghim lên đầu"}
+                        title={isPinned ? "Bỏ ghim" : "Ghim công cụ yêu thích"}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setPinnedIds(togglePinnedToolId(item.pinKey!));
+                        }}
+                        className="p-1.5 rounded-md text-slate-400 hover:text-amber-500"
+                      >
+                        <Star
+                          className={`w-3.5 h-3.5 ${
+                            isPinned ? "fill-amber-500 text-amber-500" : ""
+                          }`}
+                        />
+                      </button>
+                    )}
                     <span className="text-[10px] font-medium text-slate-400 hidden sm:inline">
                       {item.group}
                     </span>
                     <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
                   </div>
-                </button>
+                </div>
               );
             })
           ) : (
-            <div className="py-10 text-center text-xs text-slate-500">
+            <div className="py-10 text-center text-xs text-slate-500 dark:text-slate-400">
               {lang === "vi"
-                ? `Không tìm thấy kết quả cho "${query}". Thử gõ "PDF", "QR", "Espresso" hoặc "Tết".`
+                ? `Không tìm thấy kết quả cho "${query}". Thử gõ "cong no", "can date", "bao hanh", "lai lo" hoặc "video".`
                 : `No results for "${query}".`}
             </div>
           )}
         </div>
 
-        <div className="px-4 py-2 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+        <div className="px-4 py-2 bg-slate-50 dark:bg-slate-950 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
           <span>
             {lang === "vi"
-              ? "Phím tắt: N (Tạo đơn) · G+O/S/C/A/R (Nhảy mục) · ? (Tìm nhanh)"
-              : "Shortcuts: N (New Order) · G+O/S/C/A/R (Jump) · ? (Search)"}
+              ? "Bấm ngôi sao ★ để ghim công cụ yêu thích · Tìm không dấu cực nhanh"
+              : "Star ★ to pin favorite tools · Accent-insensitive search"}
           </span>
           <span className="font-mono">Ctrl + K</span>
         </div>

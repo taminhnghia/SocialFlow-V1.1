@@ -1702,6 +1702,81 @@ export function SaaSLandingView({
             </div>
           </div>
 
+          {/* Transparent Credits & Daily Rate Limit Matrix (Reset 00:00 GMT+7) */}
+          <div className="mb-14 bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 space-y-5">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wider text-blue-600">
+                  {lang === "vi" ? "Minh bạch hạn mức & Credits" : "Transparent Credits & Quotas"}
+                </p>
+                <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-950 mt-1">
+                  {lang === "vi"
+                    ? "Bảng Quy Đổi Credit & Hạn Mức Ngày (Reset tự động 00:00 GMT+7)"
+                    : "Credit Costs & Daily Rate Limits (Auto-reset 00:00 GMT+7)"}
+                </h2>
+                <p className="text-xs sm:text-sm text-slate-600 mt-1">
+                  {lang === "vi"
+                    ? "Quy đổi rõ ràng: 1 Kịch bản / 1 Voice AI = 1 credit · 1 Ảnh AI = 2 credits · 1 Video AI (6 chế độ) = 5 credits · 1 Clip AI từ ảnh = 10 credits."
+                    : "Clear credit units: 1 Script/Voice = 1 credit · 1 AI Image = 2 credits · 1 AI Video = 5 credits · 1 AI Motion Clip = 10 credits."}
+                </p>
+              </div>
+              <span className="text-xs font-mono text-slate-500 whitespace-nowrap">
+                Reset: 00:00 GMT+7
+              </span>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 text-slate-500">
+                    <th className="py-3 pr-4 font-semibold">Tiêu chí</th>
+                    <th className="py-3 px-4 font-semibold">Dùng thử (0đ)</th>
+                    <th className="py-3 px-4 font-semibold">Starter (999K/năm)</th>
+                    <th className="py-3 px-4 font-semibold text-blue-700">Pro Growth</th>
+                    <th className="py-3 pl-4 font-semibold">Agency White-Label</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-slate-700">
+                  <tr>
+                    <td className="py-3 pr-4 font-medium text-slate-900">Credits khởi tạo</td>
+                    <td className="py-3 px-4 font-mono tabular-nums">40 credits</td>
+                    <td className="py-3 px-4 font-mono tabular-nums">30.000 credits</td>
+                    <td className="py-3 px-4 font-mono tabular-nums font-semibold text-blue-700">100.000 credits</td>
+                    <td className="py-3 pl-4 font-mono tabular-nums font-semibold">200.000 credits</td>
+                  </tr>
+                  <tr>
+                    <td className="py-3 pr-4 font-medium text-slate-900">Video AI (6 chế độ) / ngày</td>
+                    <td className="py-3 px-4 font-mono tabular-nums">Tối đa 2 video tổng</td>
+                    <td className="py-3 px-4 font-mono tabular-nums">60 video / ngày</td>
+                    <td className="py-3 px-4 font-mono tabular-nums font-semibold text-blue-700">90 video / ngày</td>
+                    <td className="py-3 pl-4 font-mono tabular-nums font-semibold">120 video / ngày</td>
+                  </tr>
+                  <tr>
+                    <td className="py-3 pr-4 font-medium text-slate-900">Clip AI từ ảnh / ngày</td>
+                    <td className="py-3 px-4 font-mono tabular-nums">1 clip tổng</td>
+                    <td className="py-3 px-4 font-mono tabular-nums">10 clip / ngày</td>
+                    <td className="py-3 px-4 font-mono tabular-nums font-semibold text-blue-700">20 clip / ngày</td>
+                    <td className="py-3 pl-4 font-mono tabular-nums font-semibold">30 clip / ngày</td>
+                  </tr>
+                  <tr>
+                    <td className="py-3 pr-4 font-medium text-slate-900">Voice AI & Chuẩn dấu câu</td>
+                    <td className="py-3 px-4 font-mono tabular-nums">3 audio / ngày</td>
+                    <td className="py-3 px-4 font-mono tabular-nums">60 audio / ngày</td>
+                    <td className="py-3 px-4 font-mono tabular-nums font-semibold text-blue-700">80 audio / ngày</td>
+                    <td className="py-3 pl-4 font-mono tabular-nums font-semibold">100 audio / ngày</td>
+                  </tr>
+                  <tr>
+                    <td className="py-3 pr-4 font-medium text-slate-900">Watermark & Thương hiệu</td>
+                    <td className="py-3 px-4 text-amber-700">Có Watermark SocialFlow</td>
+                    <td className="py-3 px-4 text-emerald-700 font-medium">Không Watermark</td>
+                    <td className="py-3 px-4 text-emerald-700 font-semibold">Sạch + White-Label</td>
+                    <td className="py-3 pl-4 text-emerald-700 font-semibold">Sạch + Quyền thương mại</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
           {/* FAQ Accordion */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
             <div className="lg:col-span-4 space-y-2">

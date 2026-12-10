@@ -30,6 +30,8 @@ import {
   computeCustomerLoyalty,
   runOrderClosedLoopPipeline,
 } from "../utils/smartAutomationEngine";
+import { BRAND_ACCENT_META, loadWhiteLabelBrandConfig } from "../utils/brandConfig";
+import { markVoucherUsed, validateVoucherCode } from "../utils/vouchersLoyalty";
 import { renderVietQrDataUrl, type BankVietQrConfig } from "../utils/vietQrGenerator";
 
 interface SelfOrderPortalViewProps {
@@ -74,8 +76,13 @@ export function SelfOrderPortalView({
   const [refCode, setRefCode] = useState(() =>
     initialRefCode ? sanitizeRefCode(initialRefCode) : "",
   );
+  const [voucherCodeInput, setVoucherCodeInput] = useState("");
+  const [appliedVoucherCode, setAppliedVoucherCode] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const brand = useMemo(() => loadWhiteLabelBrandConfig(), []);
+  const accentHex = BRAND_ACCENT_META[brand.accentTheme]?.hex || "#2563EB";
 
   const [confirmation, setConfirmation] = useState<{
     order: RoarOrderRecord;
@@ -100,9 +107,24 @@ export function SelfOrderPortalView({
     const volumeDiscountPct = qty >= 50 ? 10 : qty >= 20 ? 5 : 0;
     const vipDiscountPct = loyalty.discountPct;
     const discountPct = Math.min(20, volumeDiscountPct + vipDiscountPct);
-    const totalVnd = Math.round(unitPrice * qty * (1 - discountPct / 100));
-    return { isWholesale, unitPrice, volumeDiscountPct, vipDiscountPct, discountPct, totalVnd };
-  }, [activeProduct, qty, loyalty.discountPct]);
+    const subtotalAfterTier = Math.round(unitPrice * qty * (1 - discountPct / 100));
+    const voucherEval = appliedVoucherCode
+      ? validateVoucherCode(appliedVoucherCode, subtotalAfterTier)
+      : null;
+    const voucherDiscountVnd = voucherEval?.valid ? voucherEval.discountVnd : 0;
+    const totalVnd = Math.max(0, subtotalAfterTier - voucherDiscountVnd);
+    return {
+      isWholesale,
+      unitPrice,
+      volumeDiscountPct,
+      vipDiscountPct,
+      discountPct,
+      subtotalAfterTier,
+      voucherEval,
+      voucherDiscountVnd,
+      totalVnd,
+    };
+  }, [activeProduct, qty, loyalty.discountPct, appliedVoucherCode]);
 
   const handleSubmitOrder = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -182,6 +204,9 @@ export function SelfOrderPortalView({
 
       const existingOrders = loadOrders();
       saveOrders([newOrder, ...existingOrders]);
+      if (pricing.voucherEval?.valid && appliedVoucherCode) {
+        markVoucherUsed(appliedVoucherCode);
+      }
       runOrderClosedLoopPipeline(newOrder);
       onOrderCreated?.(newOrder);
 
@@ -208,17 +233,29 @@ export function SelfOrderPortalView({
       <header className="sticky top-0 z-20 bg-slate-900 text-white border-b border-slate-800">
         <div className="max-w-4xl mx-auto px-4 py-3.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-amber-400 text-slate-900 flex items-center justify-center shrink-0">
-              <Coffee className="w-5 h-5" />
-            </div>
+            {brand.enabled && brand.logoUrl ? (
+              <img
+                src={brand.logoUrl}
+                alt={brand.brandName}
+                referrerPolicy="no-referrer"
+                className="w-9 h-9 rounded-xl object-cover border border-white/20 shrink-0"
+              />
+            ) : (
+              <div className="w-9 h-9 rounded-xl bg-amber-400 text-slate-900 flex items-center justify-center shrink-0">
+                <Coffee className="w-5 h-5" />
+              </div>
+            )}
             <div>
               <div className="text-sm font-extrabold tracking-tight text-amber-400">
-                ROAR COFFEE® · {lang === "vi" ? "ĐẶT RANG MỚI NHANH" : "INSTANT ROAST ORDER"}
+                {brand.enabled ? brand.brandName : "ROAR COFFEE®"} ·{" "}
+                {lang === "vi" ? "ĐẶT HÀNG NHANH" : "INSTANT ORDER"}
               </div>
               <div className="text-[11px] text-slate-300">
-                {lang === "vi"
-                  ? "Khơi Bản Lĩnh. Đậm Chất Riêng. · 100% Rang Mộc Từ Xưởng"
-                  : "100% Craft Highland Coffee Roasted Fresh to Order"}
+                {brand.enabled
+                  ? `${brand.tagline} · Hotline ${brand.hotline}`
+                  : lang === "vi"
+                    ? "Khơi Bản Lĩnh. Đậm Chất Riêng. · 100% Rang Mộc Từ Xưởng"
+                    : "100% Craft Highland Coffee Roasted Fresh to Order"}
               </div>
             </div>
           </div>
@@ -541,6 +578,39 @@ export function SelfOrderPortalView({
                     className="w-full min-h-[40px] pl-9 pr-3 text-xs font-mono bg-slate-50 border border-slate-200 rounded-xl focus:bg-white"
                   />
                 </div>
+
+                {/* Voucher Promo Code Input */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={voucherCodeInput}
+                      onChange={(e) => setVoucherCodeInput(e.target.value.toUpperCase())}
+                      placeholder={
+                        lang === "vi"
+                          ? "Mã giảm giá Voucher (VD: CHAO10, VIP50K, FREESHIP)"
+                          : "Promo code (e.g. CHAO10, VIP50K)"
+                      }
+                      className="flex-1 min-h-[40px] px-3 text-xs font-mono uppercase bg-slate-50 border border-slate-200 rounded-xl focus:bg-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setAppliedVoucherCode(voucherCodeInput.trim().toUpperCase())}
+                      className="min-h-[40px] px-3.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-xl whitespace-nowrap"
+                    >
+                      {lang === "vi" ? "Áp dụng" : "Apply"}
+                    </button>
+                  </div>
+                  {pricing.voucherEval && (
+                    <div
+                      className={`text-[11px] font-medium ${
+                        pricing.voucherEval.valid ? "text-emerald-700" : "text-amber-700"
+                      }`}
+                    >
+                      {lang === "vi" ? pricing.voucherEval.messageVi : pricing.voucherEval.messageEn}
+                    </div>
+                  )}
+                </div>
               </div>
 
               {errorMsg && (
@@ -567,8 +637,14 @@ export function SelfOrderPortalView({
                 </div>
                 {pricing.discountPct > 0 && (
                   <div className="flex items-center justify-between text-xs text-amber-400 font-semibold">
-                    <span>Chiết khấu số lượng lớn</span>
+                    <span>Chiết khấu số lượng / VIP</span>
                     <span>-{pricing.discountPct}%</span>
+                  </div>
+                )}
+                {pricing.voucherDiscountVnd > 0 && (
+                  <div className="flex items-center justify-between text-xs text-emerald-400 font-semibold">
+                    <span>Voucher ({appliedVoucherCode})</span>
+                    <span className="font-mono">-{formatVnd(pricing.voucherDiscountVnd)}</span>
                   </div>
                 )}
                 <div className="pt-2 border-t border-slate-700 flex items-center justify-between">
@@ -584,7 +660,8 @@ export function SelfOrderPortalView({
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-4 text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-60 rounded-xl transition-colors"
+                style={brand.enabled ? { backgroundColor: accentHex } : undefined}
+                className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-4 text-sm font-bold text-white bg-blue-600 hover:opacity-95 disabled:opacity-60 rounded-xl transition-opacity"
               >
                 {submitting ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -594,10 +671,10 @@ export function SelfOrderPortalView({
                 <span>
                   {submitting
                     ? lang === "vi"
-                      ? "Đang gửi về xưởng rang..."
+                      ? "Đang gửi đơn hàng..."
                       : "Submitting..."
                     : lang === "vi"
-                      ? "Đặt Rang Mới Ngay & Lấy Mã VietQR"
+                      ? "Xác Nhận Đặt Hàng & Lấy Mã VietQR"
                       : "Confirm Order & Get VietQR"}
                 </span>
               </button>
