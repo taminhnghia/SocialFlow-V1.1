@@ -584,7 +584,7 @@ export function AccountAuthModal({
                     required
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
-                    placeholder="Minh Nghĩa (Admin)"
+                    placeholder="Quản trị viên (Admin)"
                     className="w-full min-h-[40px] px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
                   />
                 </div>

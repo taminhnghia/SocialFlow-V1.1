@@ -261,7 +261,7 @@ export const INITIAL_BACKUPS: CloudBackupSnapshot[] = [
 export const INITIAL_TEAM: TeamMember[] = [
   {
     id: "tm-01",
-    displayName: "Minh Nghĩa (Chủ hệ thống)",
+    displayName: "Quản trị viên (Chủ hệ thống)",
     role: "admin",
     twoFactorEnabled: true,
     assignedPages: 5,
@@ -297,7 +297,7 @@ export const INITIAL_AUDIT_LOGS: CmsAuditLog[] = [
   {
     id: "log-01",
     actorId: "tm-01",
-    actorName: "Minh Nghĩa",
+    actorName: "Quản trị viên",
     action: "Kích hoạt quy tắc kéo view chéo trễ 45 phút",
     category: "automation",
     details: "Áp dụng cho Nhật Ký Sáng Tạo Sài Gòn → Kinh Doanh Thực Chiến 24h.",
@@ -315,7 +315,7 @@ export const INITIAL_AUDIT_LOGS: CmsAuditLog[] = [
   {
     id: "log-03",
     actorId: "tm-01",
-    actorName: "Minh Nghĩa",
+    actorName: "Quản trị viên",
     action: "Cập nhật ngưỡng giãn cách Anti-Ban",
     category: "security",
     details: "Giới hạn kết bạn 35 lượt/ngày, độ trễ tự nhiên 45–165 giây.",

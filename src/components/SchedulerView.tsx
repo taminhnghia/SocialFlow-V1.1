@@ -65,6 +65,9 @@ const VisualContentCalendarTab = lazy(() =>
 const WeeklyCalendarBoard = lazy(() =>
   import("./WeeklyCalendarBoard").then((m) => ({ default: m.WeeklyCalendarBoard })),
 );
+const PostizPublisherTab = lazy(() =>
+  import("./PostizPublisherTab").then((m) => ({ default: m.PostizPublisherTab })),
+);
 
 interface SchedulerViewProps {
   lang: Language;
@@ -81,6 +84,7 @@ interface SchedulerViewProps {
 }
 
 const VALID_SCHEDULER_TABS = [
+  "postiz-hub",
   "fanpages",
   "schedule",
   "month-calendar",
@@ -449,6 +453,11 @@ export function SchedulerView({
             { id: "growth", labelVi: "Tăng trưởng", labelEn: "Growth" },
           ]}
           tabs={[
+            {
+              id: "postiz-hub",
+              groupId: "schedule",
+              label: lang === "vi" ? "Publish Hub & Auto-Plug" : "Publish Hub & Auto-Plug",
+            },
             {
               id: "fanpages",
               groupId: "schedule",
@@ -1716,6 +1725,16 @@ export function SchedulerView({
 
       {/* TAB 2.7: Campaign UTM Links & Printable QR Touchpoints */}
       {activeTab === "touchpoint-qr" && <TouchpointQrUtmTab lang={lang} />}
+
+      {/* TAB 2.8: Postiz Multi-Channel Publishing Hub & Auto-Plug */}
+      {activeTab === "postiz-hub" && (
+        <PostizPublisherTab
+          lang={lang}
+          fanpages={fanpages}
+          posts={posts}
+          onAddPost={onAddPost}
+        />
+      )}
       </Suspense>
     </div>
   );

@@ -35,6 +35,7 @@ import { aiPost } from "../utils/aiClient";
 import { AutonomousOpsTab } from "./AutonomousOpsTab";
 import { FullFunnelOrchestratorTab } from "./FullFunnelOrchestratorTab";
 import { SocialGrowthAutopilotTab } from "./SocialGrowthAutopilotTab";
+import { WorkflowCanvasTab } from "./WorkflowCanvasTab";
 
 interface AutomationViewProps {
   lang: Language;
@@ -73,6 +74,7 @@ function normalizePlatform(raw: string): SocialPlatform {
 }
 
 const VALID_AUTO_TABS = [
+  "workflow-canvas",
   "full-funnel",
   "growth",
   "autonomous",
@@ -487,8 +489,12 @@ export function AutomationView({
       </div>
 
       {/* Single-Row Touch-Scrollable Tabs (saves vertical space on mobile) */}
-      <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl overflow-x-auto no-scrollbar">
+      <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl overflow-x-auto no-scrollbar">
         {[
+          {
+            id: "workflow-canvas",
+            label: lang === "vi" ? "Workflow Canvas" : "Workflow Canvas",
+          },
           {
             id: "full-funnel",
             label: lang === "vi" ? "Toàn Trình 1-Chạm" : "1-Click Full Funnel",
@@ -520,14 +526,23 @@ export function AutomationView({
             onClick={() => setActiveTab(tab.id as typeof activeTab)}
             className={`min-h-[42px] px-3.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
               activeTab === tab.id
-                ? "bg-white text-slate-900 shadow-xs"
-                : "text-slate-600 hover:text-slate-900"
+                ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs"
+                : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
             }`}
           >
             {tab.label}
           </button>
         ))}
       </div>
+
+      {/* TAB 0: Visual Workflow Automation Canvas */}
+      {activeTab === "workflow-canvas" && (
+        <WorkflowCanvasTab
+          lang={lang}
+          fanpages={fanpages}
+          onSchedulePost={onScheduleSinglePost}
+        />
+      )}
 
       {/* TAB 000: 1-Click Full-Funnel Autonomous Orchestrator (Lead Hunter + Drip Care + Playbook + Run All) */}
       {activeTab === "full-funnel" && (

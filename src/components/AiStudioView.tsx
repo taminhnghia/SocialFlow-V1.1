@@ -44,6 +44,9 @@ import { GroupedTabBar } from "./GroupedTabBar";
 import { VIDEO_STUDIO_INJECT_EVENT } from "../utils/growthUtilitiesPack2";
 import type { CreditPlanTier } from "../utils/creditsRateLimit";
 
+const AiContentEngineTab = lazy(() =>
+  import("./AiContentEngineTab").then((m) => ({ default: m.AiContentEngineTab })),
+);
 const BatchWatermarkStudioTab = lazy(() =>
   import("./BatchWatermarkStudioTab").then((m) => ({ default: m.BatchWatermarkStudioTab })),
 );
@@ -156,6 +159,7 @@ export function AiStudioView({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const validTabs = [
+    "content-engine",
     "video-studio",
     "carousel-studio",
     "hook-library",
@@ -783,6 +787,12 @@ export function AiStudioView({
         ]}
         tabs={[
           {
+            id: "content-engine",
+            groupId: "video",
+            label: lang === "vi" ? "AI Content Engine (1→6)" : "AI Content Engine (1→6)",
+            icon: Sparkles,
+          },
+          {
             id: "video-studio",
             groupId: "video",
             label: lang === "vi" ? "Tạo Video Nội Bộ (0đ API)" : "Internal Video Studio",
@@ -897,6 +907,7 @@ export function AiStudioView({
       {/* Campaign Brief Form — Expanded automatically on Trend/Posts/VideoScript/Series tabs; compact 1-tap toggle on standalone studios */}
       {(() => {
         const isStandaloneStudio =
+          activeTab === "content-engine" ||
           activeTab === "video-studio" ||
           activeTab === "carousel-studio" ||
           activeTab === "hook-library" ||
@@ -1662,6 +1673,16 @@ export function AiStudioView({
 
       {/* Tab 20: Campaign Avatar Frame & Event Invitation QR Studio */}
       {activeTab === "event-frame" && <EventInviteAvatarFrameTab lang={lang} />}
+
+      {/* Tab 21: AI Content Engine (1 Source -> 6 Synchronized Multi-Channel Assets) */}
+      {activeTab === "content-engine" && (
+        <AiContentEngineTab
+          lang={lang}
+          persona={persona}
+          fanpages={fanpages}
+          onSchedulePost={onSchedulePost}
+        />
+      )}
       </Suspense>
     </div>
   );

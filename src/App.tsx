@@ -171,6 +171,11 @@ const WikiGuideView = lazy(() =>
     default: m.WikiGuideView,
   })),
 );
+const ClientApprovalPortalView = lazy(() =>
+  import("./components/ClientApprovalPortalView").then((m) => ({
+    default: m.ClientApprovalPortalView,
+  })),
+);
 
 // Hover-triggered chunk prefetch map so switching tabs feels 0ms instant
 const PREFETCH_LOADERS: Record<NavSection, () => Promise<unknown>> = {
@@ -598,6 +603,10 @@ export default function App() {
   const [publicWikiOpen, setPublicWikiOpen] = useState<boolean>(() => {
     if (typeof window === "undefined") return false;
     return new URLSearchParams(window.location.search).get("wiki") === "1";
+  });
+  const [approvalPortalToken, setApprovalPortalToken] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    return new URLSearchParams(window.location.search).get("approval") || null;
   });
 
   // Auth & Cloud Sync State
@@ -1636,7 +1645,7 @@ export default function App() {
     const entry: CmsAuditLog = {
       id: logId,
       actorId: ownerId,
-      actorName: user?.displayName || "Minh Nghĩa",
+      actorName: user?.displayName || "Quản trị viên",
       action: lang === "vi" ? "Gửi phản hồi cải tiến hệ thống" : "Submitted product feedback",
       category: "feedback",
       details: safeDetails,
@@ -2131,6 +2140,26 @@ export default function App() {
       </div>
     </div>
   );
+
+  // Fullscreen Public Agency Client Approval Portal (?approval=<token>)
+  if (approvalPortalToken) {
+    return (
+      <Suspense fallback={lazyFallback}>
+        <ClientApprovalPortalView
+          token={approvalPortalToken}
+          lang={lang}
+          onExitPortal={() => {
+            setApprovalPortalToken(null);
+            if (typeof window !== "undefined") {
+              const url = new URL(window.location.href);
+              url.searchParams.delete("approval");
+              window.history.replaceState({}, "", url.pathname + url.search);
+            }
+          }}
+        />
+      </Suspense>
+    );
+  }
 
   // Fullscreen Public Order & Roast Tracking Portal (?track=1)
   if (trackPortalState.open) {

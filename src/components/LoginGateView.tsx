@@ -617,7 +617,7 @@ export function LoginGateView({
                         required
                         value={displayName}
                         onChange={(e) => setDisplayName(e.target.value)}
-                        placeholder="Minh Nghĩa"
+                        placeholder="Nguyễn Văn A"
                         className="w-full min-h-[44px] px-3.5 text-base sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
                       />
                     </div>
