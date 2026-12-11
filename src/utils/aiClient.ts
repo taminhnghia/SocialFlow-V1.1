@@ -188,11 +188,12 @@ function runInBrowserLocalAi(url: string, body: Record<string, unknown>): Respon
       );
     case "/api/ai/tts-dub":
       return jsonResponse({
+        mode: "browser_tts",
         localBrowserTts: true,
         message:
           lang === "vi"
-            ? "Đang phát giọng đọc chuẩn Tiếng Việt / Tiếng Anh trực tiếp trên trình duyệt (0đ, không cần API)."
-            : "Playing native Vietnamese / English voiceover directly in your browser (0-cost, no API needed).",
+            ? "Đang phát giọng đọc dự phòng tự nhận diện Tiếng Việt / Tiếng Anh trên trình duyệt."
+            : "Playing auto-detected Vietnamese / English browser fallback voice.",
       });
     default:
       return null;
@@ -202,8 +203,8 @@ function runInBrowserLocalAi(url: string, body: Record<string, unknown>): Respon
 export async function aiPost(url: string, body: Record<string, unknown>): Promise<Response> {
   const mode = getAiEngineMode();
 
-  // In default 0-cost "local" mode, execute directly in-browser so pure static deploys (Vercel Free / Netlify) work instantly with zero backend!
-  if (mode === "local") {
+  // Always let /api/ai/tts-dub reach the studio TTS server first (with automatic fallback if offline).
+  if (mode === "local" && url !== "/api/ai/tts-dub") {
     const localRes = runInBrowserLocalAi(url, body);
     if (localRes) return localRes;
   }

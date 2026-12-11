@@ -31,6 +31,7 @@ import {
 import { STUDIO_ASSETS } from "../data/seedData";
 import { TRANSLATIONS } from "../i18n/translations";
 import { aiPost, getAiEngineMode, subscribeAiEngineMode, type AiEngineMode } from "../utils/aiClient";
+import { stopSmartTts, synthesizeAndPlaySmartTts } from "../utils/smartTtsClient";
 import type {
   AiCampaignResult,
   FanpageAccount,
@@ -218,9 +219,7 @@ export function AiStudioView({
 
   useEffect(() => {
     return () => {
-      if (typeof window !== "undefined" && "speechSynthesis" in window) {
-        window.speechSynthesis.cancel();
-      }
+      stopSmartTts();
     };
   }, []);
 
@@ -241,131 +240,8 @@ export function AiStudioView({
     : customVoiceover;
 
   const stopBrowserSpeech = () => {
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-    }
+    stopSmartTts();
     setBrowserTtsSpeaking(false);
-  };
-
-  const detectSegmentLang = (segment: string): "vi-VN" | "en-US" => {
-    if (ttsLangMode !== "auto") return ttsLangMode;
-    const hasViDiacritics =
-      /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i.test(segment);
-    if (hasViDiacritics) return "vi-VN";
-    const asciiViKeywords =
-      /\b(xin chao|ca phe|khong|nhung|nguoi|rang moc|bao gia|don hang|viet nam)\b/i.test(segment);
-    if (asciiViKeywords) return "vi-VN";
-    return "en-US";
-  };
-
-  const loadVoicesReady = async (): Promise<SpeechSynthesisVoice[]> => {
-    const existing = window.speechSynthesis.getVoices();
-    if (existing.length > 0) return existing;
-    return new Promise((resolve) => {
-      let settled = false;
-      const done = () => {
-        if (settled) return;
-        settled = true;
-        resolve(window.speechSynthesis.getVoices());
-      };
-      window.speechSynthesis.onvoiceschanged = done;
-      window.setTimeout(done, 450);
-    });
-  };
-
-  const pickStrictVoice = (
-    voices: SpeechSynthesisVoice[],
-    targetLang: "vi-VN" | "en-US",
-  ): SpeechSynthesisVoice | null => {
-    const prefix = targetLang === "vi-VN" ? "vi" : "en";
-    const matching = voices.filter((v) => v.lang.toLowerCase().replace("_", "-").startsWith(prefix));
-    if (matching.length === 0) return null;
-
-    if (targetLang === "vi-VN") {
-      return (
-        matching.find((v) => /google|hoaimy|namminh|linh|an/i.test(v.name)) ||
-        matching.find((v) => v.lang.toLowerCase() === "vi-vn") ||
-        matching[0]
-      );
-    }
-    return (
-      matching.find((v) => /google us|aria|jenny|samantha|natural/i.test(v.name)) ||
-      matching.find((v) => v.lang.toLowerCase() === "en-us") ||
-      matching[0]
-    );
-  };
-
-  const speakWithBrowserTts = async (textToSpeak: string) => {
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
-      setTtsError(
-        lang === "vi"
-          ? "Trình duyệt hiện tại không hỗ trợ giọng đọc nội bộ (Web Speech API). Bạn vẫn có thể tải file phụ đề .SRT bên trên."
-          : "This browser does not support Web Speech API. You can still download the .SRT subtitles above.",
-      );
-      return;
-    }
-
-    window.speechSynthesis.cancel();
-    const voices = await loadVoicesReady();
-
-    // Split by sentence/newline so Vietnamese segments read in vi-VN and English segments read in en-US
-    const rawSegments = textToSpeak
-      .split(/(?<=[.!?。\n]+)\s+|\n+/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const segments = rawSegments.length > 0 ? rawSegments : [textToSpeak];
-
-    const presetMap: Record<typeof ttsVoice, { rate: number; pitch: number }> = {
-      Kore: { rate: 1.0, pitch: 1.05 },
-      Zephyr: { rate: 1.08, pitch: 1.12 },
-      Puck: { rate: 1.05, pitch: 0.94 },
-      Charon: { rate: 0.94, pitch: 0.85 },
-      Fenrir: { rate: 0.98, pitch: 0.88 },
-    };
-    const preset = presetMap[ttsVoice];
-
-    const langsUsed = new Set<"vi-VN" | "en-US">();
-    let missingViVoice = false;
-
-    const utterances = segments.map((seg) => {
-      const segLang = detectSegmentLang(seg);
-      langsUsed.add(segLang);
-      const u = new SpeechSynthesisUtterance(seg);
-      u.lang = segLang;
-      u.rate = preset.rate;
-      u.pitch = preset.pitch;
-      const strictVoice = pickStrictVoice(voices, segLang);
-      if (strictVoice) {
-        u.voice = strictVoice;
-      } else if (segLang === "vi-VN") {
-        missingViVoice = true;
-      }
-      return u;
-    });
-
-    const lastUtterance = utterances[utterances.length - 1];
-    utterances[0].onstart = () => setBrowserTtsSpeaking(true);
-    lastUtterance.onend = () => setBrowserTtsSpeaking(false);
-    lastUtterance.onerror = () => setBrowserTtsSpeaking(false);
-
-    const langBadge = Array.from(langsUsed)
-      .map((l) => (l === "vi-VN" ? "Tiếng Việt (vi-VN)" : "English (en-US)"))
-      .join(" + ");
-
-    setBrowserTtsSpeaking(true);
-    setBrowserTtsNotice(
-      missingViVoice
-        ? lang === "vi"
-          ? `Đã gắn chuẩn mã ngôn ngữ ${langBadge}, tuy nhiên thiết bị của bạn chưa cài gói giọng đọc Tiếng Việt offline — hãy dùng Chrome/Edge hoặc chuyển sang Gemini Cloud ở thanh bên trái để đọc giọng Việt chuẩn phòng thu.`
-          : `Tagged ${langBadge}, but no local Vietnamese system voice is installed on this device. Use Chrome/Edge or switch to Gemini Cloud for native studio Vietnamese.`
-        : lang === "vi"
-          ? `Đang đọc đúng giọng theo ngôn ngữ văn bản: ${langBadge} (${ttsVoice}).`
-          : `Speaking with matched native voice(s): ${langBadge} (${ttsVoice}).`,
-    );
-
-    for (const u of utterances) {
-      window.speechSynthesis.speak(u);
-    }
   };
 
   const handleGenerateTts = async () => {
@@ -375,26 +251,26 @@ export function AiStudioView({
     setTtsError(null);
     setBrowserTtsNotice(null);
     try {
-      const primaryLang = detectSegmentLang(textToSpeak);
-      const response = await aiPost("/api/ai/tts-dub", {
+      const ttsRes = await synthesizeAndPlaySmartTts({
         scriptText: textToSpeak,
         voiceName: ttsVoice,
         style: ttsStyle,
-        ttsLanguage: primaryLang,
+        ttsLanguage: ttsLangMode,
+        uiLang: lang,
+        autoPlay: true,
+        onStart: () => setBrowserTtsSpeaking(true),
+        onEnd: () => setBrowserTtsSpeaking(false),
+        onError: (msg) => {
+          setTtsError(msg);
+          setBrowserTtsSpeaking(false);
+        },
       });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.error || "Không thể tạo giọng đọc.");
-      }
-      if (data.mode === "browser_tts") {
-        setTtsAudioDataUrl(null);
-        await speakWithBrowserTts(textToSpeak);
+      if (!ttsRes.ok) {
+        setTtsError(ttsRes.error || "Không thể tạo giọng đọc AI.");
         return;
       }
-      if (!data.audioBase64) {
-        throw new Error(data.error || "Không nhận được dữ liệu âm thanh.");
-      }
-      setTtsAudioDataUrl(`data:audio/wav;base64,${data.audioBase64}`);
+      setTtsAudioDataUrl(ttsRes.audioDataUrl || null);
+      setBrowserTtsNotice(ttsRes.notice);
     } catch (err) {
       setTtsError(err instanceof Error ? err.message : "Lỗi kết nối mô hình giọng đọc AI.");
     } finally {
@@ -1398,15 +1274,11 @@ export function AiStudioView({
                 <span>
                   {ttsLoading
                     ? lang === "vi"
-                      ? "Đang xử lý giọng đọc..."
-                      : "Synthesizing voice..."
-                    : engineMode === "local"
-                      ? lang === "vi"
-                        ? "Đọc giọng miễn phí (0đ)"
-                        : "Play Free Browser Voiceover"
-                      : lang === "vi"
-                        ? "Tạo giọng đọc Gemini (.WAV)"
-                        : "Generate Gemini Voice (.WAV)"}
+                      ? "Đang tạo giọng đọc AI..."
+                      : "Synthesizing AI voice..."
+                    : lang === "vi"
+                      ? "Đọc & Tạo Giọng AI (.WAV)"
+                      : "Generate & Play AI Voice (.WAV)"}
                 </span>
               </button>
 
@@ -1424,11 +1296,15 @@ export function AiStudioView({
               {ttsAudioDataUrl && (
                 <a
                   href={ttsAudioDataUrl}
-                  download={`socialflow-voiceover-${ttsVoice.toLowerCase()}.wav`}
+                  download={`socialflow-voiceover-${ttsVoice.toLowerCase()}.${ttsAudioDataUrl.startsWith("data:audio/mpeg") ? "mp3" : "wav"}`}
                   className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg whitespace-nowrap"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  <span>{lang === "vi" ? "Tải file âm thanh .WAV" : "Download .WAV Audio"}</span>
+                  <span>
+                    {lang === "vi"
+                      ? `Tải file âm thanh (.${ttsAudioDataUrl.startsWith("data:audio/mpeg") ? "MP3" : "WAV"})`
+                      : `Download Audio (.${ttsAudioDataUrl.startsWith("data:audio/mpeg") ? "MP3" : "WAV"})`}
+                  </span>
                 </a>
               )}
             </div>

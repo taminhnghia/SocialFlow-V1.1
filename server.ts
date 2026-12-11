@@ -19,6 +19,11 @@ import {
   type EngineMode,
 } from "./server/localEngine";
 import {
+  getUniqueLanguages,
+  splitIntoLanguageSegments,
+  type TtsLanguageMode,
+} from "./src/utils/ttsLanguageDetect";
+import {
   dispatchShippingOrder,
   getAutonomousRuntimeStatus,
   markBankPaymentsReconciled,
@@ -832,81 +837,286 @@ function getTtsGeminiClient(): GoogleGenAI {
 
 const ALLOWED_TTS_VOICES = new Set(["Kore", "Puck", "Charon", "Fenrir", "Zephyr"]);
 
+function extractWavPcmChunk(buf: Buffer): {
+  headerPrefix: Buffer;
+  dataSizeOffset: number;
+  pcm: Buffer;
+} | null {
+  if (buf.length < 44) return null;
+  if (buf.toString("ascii", 0, 4) !== "RIFF" || buf.toString("ascii", 8, 12) !== "WAVE") {
+    return null;
+  }
+  let offset = 12;
+  while (offset + 8 <= buf.length) {
+    const chunkId = buf.toString("ascii", offset, offset + 4);
+    const chunkSize = buf.readUInt32LE(offset + 4);
+    if (chunkId === "data") {
+      const dataStart = offset + 8;
+      const dataEnd = Math.min(buf.length, dataStart + chunkSize);
+      return {
+        headerPrefix: Buffer.from(buf.subarray(0, dataStart)),
+        dataSizeOffset: offset + 4,
+        pcm: buf.subarray(dataStart, dataEnd),
+      };
+    }
+    offset += 8 + chunkSize + (chunkSize % 2);
+  }
+  return null;
+}
+
+function concatWavBuffers(buffers: Buffer[]): Buffer {
+  if (buffers.length === 0) return Buffer.alloc(0);
+  if (buffers.length === 1) return buffers[0];
+
+  const parsed = buffers.map(extractWavPcmChunk).filter((x): x is NonNullable<typeof x> => Boolean(x));
+  if (parsed.length === 0) return buffers[0];
+  if (parsed.length === 1) return buffers[0];
+
+  const first = parsed[0];
+  // ~160ms silence padding between language switches (24kHz mono 16-bit PCM = 48,000 bytes/sec)
+  const silenceGap = Buffer.alloc(7680);
+  const pcmParts: Buffer[] = [];
+  let totalPcmBytes = 0;
+
+  parsed.forEach((part, idx) => {
+    pcmParts.push(part.pcm);
+    totalPcmBytes += part.pcm.length;
+    if (idx < parsed.length - 1) {
+      pcmParts.push(silenceGap);
+      totalPcmBytes += silenceGap.length;
+    }
+  });
+
+  const out = Buffer.concat([first.headerPrefix, ...pcmParts]);
+  out.writeUInt32LE(out.length - 8, 4);
+  out.writeUInt32LE(totalPcmBytes, first.dataSizeOffset);
+  return out;
+}
+
+let geminiTtsCooldownUntil = 0;
+let geminiTtsCooldownKey = "";
+
+function splitTextForCloudTtsChunks(text: string, maxChars = 175): string[] {
+  const cleaned = text.replace(/\s+/g, " ").trim();
+  if (!cleaned) return [];
+  if (cleaned.length <= maxChars) return [cleaned];
+
+  const chunks: string[] = [];
+  let remaining = cleaned;
+
+  while (remaining.length > maxChars) {
+    const slice = remaining.slice(0, maxChars);
+    // Prefer breaking at sentence boundary, then comma/semicolon, then space
+    let breakIdx = Math.max(
+      slice.lastIndexOf(". "),
+      slice.lastIndexOf("! "),
+      slice.lastIndexOf("? "),
+      slice.lastIndexOf("; "),
+      slice.lastIndexOf(": "),
+    );
+    if (breakIdx >= Math.floor(maxChars * 0.35)) {
+      breakIdx += 1;
+    } else {
+      breakIdx = slice.lastIndexOf(", ");
+      if (breakIdx >= Math.floor(maxChars * 0.35)) {
+        breakIdx += 1;
+      } else {
+        breakIdx = slice.lastIndexOf(" ");
+      }
+    }
+    if (breakIdx <= 0) breakIdx = maxChars;
+    const part = remaining.slice(0, breakIdx).trim();
+    if (part) chunks.push(part);
+    remaining = remaining.slice(breakIdx).trim();
+  }
+  if (remaining) chunks.push(remaining);
+  return chunks;
+}
+
+async function synthesizeServerCloudMp3(
+  segments: { lang: "vi-VN" | "en-US"; text: string }[],
+): Promise<Buffer> {
+  const jobs: { tl: "vi" | "en"; text: string }[] = [];
+  for (const seg of segments) {
+    const tl: "vi" | "en" = seg.lang === "vi-VN" ? "vi" : "en";
+    const subChunks = splitTextForCloudTtsChunks(seg.text, 175);
+    for (const chunk of subChunks) {
+      if (jobs.length < 24) {
+        jobs.push({ tl, text: chunk });
+      }
+    }
+  }
+
+  const results: Buffer[] = new Array(jobs.length);
+  const concurrency = 3;
+  let cursor = 0;
+
+  const worker = async () => {
+    while (cursor < jobs.length) {
+      const idx = cursor;
+      cursor += 1;
+      const job = jobs[idx];
+      const url = `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${job.tl}&q=${encodeURIComponent(job.text)}`;
+      const resp = await fetch(url, {
+        headers: {
+          "User-Agent":
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+          Referer: "https://translate.google.com/",
+        },
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!resp.ok) {
+        throw new Error(`Cloud TTS HTTP ${resp.status}`);
+      }
+      const arr = await resp.arrayBuffer();
+      const buf = Buffer.from(arr);
+      if (buf.length < 128) {
+        throw new Error("Cloud TTS returned empty audio frame");
+      }
+      results[idx] = buf;
+    }
+  };
+
+  await Promise.all(Array.from({ length: Math.min(concurrency, jobs.length) }, () => worker()));
+  return Buffer.concat(results.filter(Boolean));
+}
+
 app.post("/api/ai/tts-dub", async (req, res) => {
   try {
     const {
       scriptText,
       voiceName = "Kore",
-      style = "Tự nhiên, truyền cảm, rõ chữ, nhịp điệu cuốn hút cho video ngắn",
+      style = "Tự nhiên, truyền cảm, rõ chữ, nhịp điệu cuốn hút",
       ttsLanguage = "auto",
+      forceBrowserOnly = false,
     } = req.body as {
       scriptText?: string;
       voiceName?: string;
       style?: string;
       ttsLanguage?: string;
+      forceBrowserOnly?: boolean;
     };
 
-    if (!scriptText || typeof scriptText !== "string" || scriptText.trim().length < 5) {
-      res.status(400).json({ error: "Vui lòng nhập lời thoại kịch bản để tạo giọng đọc AI." });
+    if (!scriptText || typeof scriptText !== "string" || scriptText.trim().length < 2) {
+      res.status(400).json({ error: "Vui lòng nhập nội dung văn bản để tạo giọng đọc AI." });
       return;
     }
 
     const safeVoice = ALLOWED_TTS_VOICES.has(voiceName) ? voiceName : "Kore";
+    const normalizedLangMode: TtsLanguageMode =
+      ttsLanguage === "vi-VN" || ttsLanguage === "en-US" ? ttsLanguage : "auto";
 
-    if (resolveEngineMode(req) === "local") {
+    const trimmedScript = scriptText.trim().slice(0, 2800);
+    const segments = splitIntoLanguageSegments(trimmedScript, normalizedLangMode, 10);
+    const detectedLanguages = getUniqueLanguages(segments);
+
+    if (forceBrowserOnly) {
       res.json({
         mode: "browser_tts",
-        engineUsed: "local",
+        engineUsed: "browser_fallback",
         voiceName: safeVoice,
-        message: "Đang sử dụng giọng đọc trình duyệt (Web Speech API) miễn phí 0đ — tự khớp giọng Việt/Anh.",
+        detectedLanguages,
+        message: "Đang sử dụng giọng đọc trình duyệt dự phòng theo từng câu.",
       });
       return;
     }
 
-    const hasViChars =
-      /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i.test(scriptText);
-    const resolvedLangDirective =
-      ttsLanguage === "vi-VN" || (ttsLanguage === "auto" && hasViChars)
-        ? "Speak strictly in native Vietnamese (vi-VN) with natural pronunciation."
-        : "Speak strictly in native English (en-US) with natural pronunciation.";
+    // Tier 1: Try Gemini Studio TTS (gemini-3.8-flash-lite-tts) when configured & not in 403 billing cooldown
+    const currentKey = (process.env.GEMINI_API_KEY || process.env.API_KEY || "").trim();
+    const canTryGemini =
+      Boolean(currentKey && currentKey !== "MY_GEMINI_API_KEY") &&
+      !(geminiTtsCooldownKey === currentKey && Date.now() < geminiTtsCooldownUntil);
 
-    const ttsAi = getTtsGeminiClient();
+    if (canTryGemini) {
+      try {
+        const ttsAi = getTtsGeminiClient();
+        const geminiSegments = splitIntoLanguageSegments(trimmedScript, normalizedLangMode, 6);
+        const wavBuffers: Buffer[] = [];
 
-    const response = await ttsAi.models.generateContent({
-      model: "gemini-3.8-flash-lite-tts",
-      contents: [
-        {
-          role: "user",
-          parts: [
-            {
-              text: scriptText.trim().slice(0, 2400),
-              speechMetadata: {
-                style: `${resolvedLangDirective} ${style.slice(0, 140)}`,
+        for (const seg of geminiSegments) {
+          const langDirective =
+            seg.lang === "vi-VN"
+              ? "Read strictly in natural native Vietnamese (vi-VN) with accurate Vietnamese tones, clear diction, and smooth news/broadcast pacing."
+              : "Read strictly in natural native American English (en-US) with clear pronunciation and smooth broadcast pacing.";
+
+          const response = await ttsAi.models.generateContent({
+            model: "gemini-3.8-flash-lite-tts",
+            contents: [
+              {
+                role: "user",
+                parts: [
+                  {
+                    text: seg.text,
+                    speechMetadata: {
+                      style: `${langDirective} ${String(style || "").slice(0, 140)}`,
+                    },
+                  },
+                ],
+              },
+            ],
+            config: {
+              responseModalities: ["AUDIO"],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: { voiceName: safeVoice },
+                },
               },
             },
-          ],
-        },
-      ],
-      config: {
-        responseModalities: ["AUDIO"],
-        speechConfig: {
-          voiceConfig: {
-            prebuiltVoiceConfig: { voiceName: safeVoice },
-          },
-        },
-      },
-    });
+          });
 
-    const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-    if (!base64Audio) {
-      res.status(502).json({ error: "Không nhận được dữ liệu âm thanh từ mô hình TTS." });
-      return;
+          const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+          if (base64Audio) {
+            wavBuffers.push(Buffer.from(base64Audio, "base64"));
+          }
+        }
+
+        if (wavBuffers.length > 0) {
+          const combinedWav = concatWavBuffers(wavBuffers);
+          res.json({
+            audioBase64: combinedWav.toString("base64"),
+            mimeType: "audio/wav",
+            voiceName: safeVoice,
+            engineUsed: "gemini-tts",
+            detectedLanguages,
+            segmentCount: geminiSegments.length,
+          });
+          return;
+        }
+      } catch (geminiErr) {
+        const errStatus = (geminiErr as { status?: number })?.status;
+        if (errStatus === 403 || errStatus === 401) {
+          geminiTtsCooldownKey = currentKey;
+          geminiTtsCooldownUntil = Date.now() + 5 * 60 * 1000;
+        }
+        // Seamlessly fall through to Tier 2 Server Cloud Neural MP3 below
+      }
     }
 
+    // Tier 2: Automatic Zero-Cost Server Cloud MP3 TTS with exact per-segment vi / en routing
+    try {
+      const mp3Buffer = await synthesizeServerCloudMp3(segments);
+      if (mp3Buffer.length > 128) {
+        res.json({
+          audioBase64: mp3Buffer.toString("base64"),
+          mimeType: "audio/mpeg",
+          voiceName: safeVoice,
+          engineUsed: "cloud-neural-mp3",
+          detectedLanguages,
+          segmentCount: segments.length,
+        });
+        return;
+      }
+    } catch {
+      // Fall through to Tier 3 browser fallback notice
+    }
+
+    // Tier 3: Last-resort browser sentence-level fallback
     res.json({
-      audioBase64: base64Audio,
-      mimeType: "audio/wav",
+      mode: "browser_tts",
+      engineUsed: "browser_fallback",
       voiceName: safeVoice,
+      detectedLanguages,
+      message: "Máy chủ âm thanh đang tạm bận — chuyển sang chế độ đọc dự phòng tự nhận diện Việt/Anh.",
     });
   } catch (error) {
     handleApiError(res, error);

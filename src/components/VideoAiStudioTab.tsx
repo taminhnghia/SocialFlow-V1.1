@@ -46,6 +46,12 @@ import { STUDIO_ASSETS } from "../data/seedData";
 import type { Language } from "../types/app";
 import { loadWhiteLabelBrandConfig } from "../utils/brandConfig";
 import {
+  mapVoiceProfileToStudioVoice,
+  stopSmartTts,
+  synthesizeAndPlaySmartTts,
+} from "../utils/smartTtsClient";
+import type { TtsLanguageMode } from "../utils/ttsLanguageDetect";
+import {
   buildSyncedSrtText,
   formatDurationMmSs,
   probeVideoDurationSec,
@@ -300,10 +306,13 @@ export function VideoAiStudioTab({
   const [qrOverlayDataUrl, setQrOverlayDataUrl] = useState<string | null>(null);
   const [includeBrandOutro, setIncludeBrandOutro] = useState<boolean>(true);
 
-  // In-browser Mic Studio & Free Web Speech TTS Preview
+  // In-browser Mic Studio & Studio AI TTS Auto-Language Voiceover
   const [isRecordingMic, setIsRecordingMic] = useState<boolean>(false);
   const [micElapsedSec, setMicElapsedSec] = useState<number>(0);
   const [isSpeakingPreview, setIsSpeakingPreview] = useState<boolean>(false);
+  const [isSynthesizingVoice, setIsSynthesizingVoice] = useState<boolean>(false);
+  const [voiceTtsLangMode, setVoiceTtsLangMode] = useState<TtsLanguageMode>("auto");
+  const [voicePreviewNotice, setVoicePreviewNotice] = useState<string | null>(null);
   const micRecorderRef = useRef<MediaRecorder | null>(null);
   const micStreamRef = useRef<MediaStream | null>(null);
   const micTimerRef = useRef<number | null>(null);
@@ -389,9 +398,7 @@ export function VideoAiStudioTab({
       bgmPreviewStopRef.current?.();
       if (micTimerRef.current) window.clearInterval(micTimerRef.current);
       micStreamRef.current?.getTracks().forEach((t) => t.stop());
-      if (typeof window !== "undefined" && "speechSynthesis" in window) {
-        window.speechSynthesis.cancel();
-      }
+      stopSmartTts();
     };
   }, [accountKey, defaultPlanTier]);
 
@@ -456,30 +463,48 @@ export function VideoAiStudioTab({
     }
   };
 
-  const handlePreviewBrowserVoice = () => {
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
-      setStatusError("Trình duyệt hiện tại không hỗ trợ nghe nháp giọng đọc nội bộ.");
-      return;
-    }
+  const handlePreviewBrowserVoice = async () => {
     if (isSpeakingPreview) {
-      window.speechSynthesis.cancel();
+      stopSmartTts();
       setIsSpeakingPreview(false);
       return;
     }
     const text = (subtitleScript || hookHeadline).trim();
     if (!text) return;
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text.slice(0, 600));
-    utter.lang = "vi-VN";
+
+    setStatusError(null);
+    setVoicePreviewNotice(null);
+    setIsSynthesizingVoice(true);
     const speedNum = parseFloat(aiVoiceSpeed.replace("x", "")) || 1.0;
-    utter.rate = Math.min(1.4, Math.max(0.75, speedNum));
-    const voices = window.speechSynthesis.getVoices();
-    const viVoice = voices.find((v) => v.lang.toLowerCase().startsWith("vi"));
-    if (viVoice) utter.voice = viVoice;
-    utter.onend = () => setIsSpeakingPreview(false);
-    utter.onerror = () => setIsSpeakingPreview(false);
-    setIsSpeakingPreview(true);
-    window.speechSynthesis.speak(utter);
+    const studioVoice = mapVoiceProfileToStudioVoice(aiVoicePersona);
+
+    try {
+      const res = await synthesizeAndPlaySmartTts({
+        scriptText: text.slice(0, 1800),
+        voiceName: studioVoice,
+        style: `${aiVoicePersona} — clear engaging short-video narration`,
+        ttsLanguage: voiceTtsLangMode,
+        playbackRate: Math.min(1.4, Math.max(0.75, speedNum)),
+        uiLang: lang,
+        autoPlay: true,
+        onStart: () => setIsSpeakingPreview(true),
+        onEnd: () => setIsSpeakingPreview(false),
+        onError: (msg) => {
+          setStatusError(msg);
+          setIsSpeakingPreview(false);
+        },
+      });
+      if (res.audioDataUrl) {
+        setVoiceAudioUrl(res.audioDataUrl);
+        setVoiceAudioName(`Voice AI (${studioVoice}.${res.fileExtension || "mp3"})`);
+        setAudioMode("ai-voice");
+      }
+      if (res.notice) {
+        setVoicePreviewNotice(res.notice);
+      }
+    } finally {
+      setIsSynthesizingVoice(false);
+    }
   };
 
   const handleMovePhoto = (idx: number, delta: -1 | 1) => {
@@ -2365,18 +2390,42 @@ export function VideoAiStudioTab({
                     </span>
                   </button>
 
+                  <select
+                    value={voiceTtsLangMode}
+                    onChange={(e) => setVoiceTtsLangMode(e.target.value as TtsLanguageMode)}
+                    aria-label="Ngôn ngữ giọng đọc AI"
+                    className="min-h-[38px] px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg"
+                  >
+                    <option value="auto">Tự động Việt ↔ Anh</option>
+                    <option value="vi-VN">Tiếng Việt</option>
+                    <option value="en-US">English</option>
+                  </select>
+
                   <button
                     type="button"
-                    onClick={handlePreviewBrowserVoice}
-                    className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 rounded-lg whitespace-nowrap"
+                    disabled={isSynthesizingVoice}
+                    onClick={() => void handlePreviewBrowserVoice()}
+                    className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 disabled:opacity-60 rounded-lg whitespace-nowrap"
                   >
-                    <Volume2 className="w-3.5 h-3.5" />
-                    <span>{isSpeakingPreview ? "Dừng nghe nháp" : "Nghe nháp giọng đọc (0đ)"}</span>
+                    {isSynthesizingVoice ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : isSpeakingPreview ? (
+                      <Square className="w-3.5 h-3.5" />
+                    ) : (
+                      <Volume2 className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {isSynthesizingVoice
+                        ? "Đang tạo giọng AI..."
+                        : isSpeakingPreview
+                          ? "Dừng nghe giọng AI"
+                          : "Tạo & Nghe giọng AI (.WAV)"}
+                    </span>
                   </button>
 
                   <label className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer whitespace-nowrap">
                     <Upload className="w-3.5 h-3.5 text-blue-600" />
-                    <span>{voiceAudioName ? voiceAudioName.slice(0, 16) : "Tải file Voice (.MP3)"}</span>
+                    <span>{voiceAudioName ? voiceAudioName.slice(0, 20) : "Tải file Voice (.MP3)"}</span>
                     <input
                       type="file"
                       accept="audio/*"
@@ -2391,6 +2440,7 @@ export function VideoAiStudioTab({
                       onClick={() => {
                         setVoiceAudioUrl(null);
                         setVoiceAudioName("");
+                        setVoicePreviewNotice(null);
                       }}
                       className="text-xs text-red-600 hover:underline"
                     >
@@ -2398,6 +2448,12 @@ export function VideoAiStudioTab({
                     </button>
                   )}
                 </div>
+
+                {voicePreviewNotice && (
+                  <div className="text-[11px] text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-lg px-2.5 py-1.5">
+                    {voicePreviewNotice}
+                  </div>
+                )}
 
                 <label className="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
                   <input

@@ -6,6 +6,7 @@ import {
   Clapperboard,
   Copy,
   Download,
+  Loader2,
   Mic,
   Shuffle,
   Sparkles,
@@ -30,6 +31,12 @@ import {
   type BatchScriptVariant,
   type SeriesDramaBible,
 } from "../utils/voiceScriptEngine";
+import {
+  mapVoiceProfileToStudioVoice,
+  stopSmartTts,
+  synthesizeAndPlaySmartTts,
+} from "../utils/smartTtsClient";
+import { detectSentenceLanguage, type TtsLanguageMode } from "../utils/ttsLanguageDetect";
 
 interface VoiceAndScriptRemixTabProps {
   lang: Language;
@@ -56,7 +63,10 @@ export function VoiceAndScriptRemixTab({
     "Xin chào cả nhà hôm nay mình chia sẻ bí quyết chọn nguyên liệu sạch giá chỉ 149k mà khách mua 1 lần là quay lại mua suốt cả năm nhưng nhiều shop vẫn bỏ qua chi tiết quan trọng này hãy xem hết 30 giây nhé",
   );
   const [selectedProfileId, setSelectedProfileId] = useState(VOICE_STYLE_PROFILES[0].id);
+  const [ttsLangMode, setTtsLangMode] = useState<TtsLanguageMode>("auto");
+  const [synthesizingVoice, setSynthesizingVoice] = useState(false);
   const [speaking, setSpeaking] = useState(false);
+  const [voiceAudioUrl, setVoiceAudioUrl] = useState<string | null>(null);
   const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
@@ -88,9 +98,7 @@ export function VoiceAndScriptRemixTab({
     window.addEventListener(CREDITS_UPDATED_EVENT, sync);
     return () => {
       window.removeEventListener(CREDITS_UPDATED_EVENT, sync);
-      if (typeof window !== "undefined" && "speechSynthesis" in window) {
-        window.speechSynthesis.cancel();
-      }
+      stopSmartTts();
     };
   }, [accountKey, defaultPlanTier]);
 
@@ -114,14 +122,10 @@ export function VoiceAndScriptRemixTab({
     }
   };
 
-  const handleSpeakVoiceAi = () => {
+  const handleSpeakVoiceAi = async () => {
     setVoiceNotice(null);
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
-      setVoiceNotice("Trình duyệt không hỗ trợ Web Speech API. Bạn có thể tải file .SRT để ghép CapCut.");
-      return;
-    }
-    const text = analysis.speakableText || voiceScript.trim();
-    if (!text) return;
+    const rawText = voiceScript.trim();
+    if (!rawText) return;
 
     const check = consumeCreditAction(
       accountKey,
@@ -135,28 +139,47 @@ export function VoiceAndScriptRemixTab({
       return;
     }
 
-    window.speechSynthesis.cancel();
-    const voices = window.speechSynthesis.getVoices();
-    const viVoice =
-      voices.find((v) => v.lang.toLowerCase().startsWith("vi") && /google|hoaimy|namminh|linh/i.test(v.name)) ||
-      voices.find((v) => v.lang.toLowerCase().startsWith("vi")) ||
-      null;
+    // Only apply Vietnamese currency/abbreviation expansion when text is Vietnamese
+    const isPrimarilyVietnamese =
+      ttsLangMode === "vi-VN" ||
+      (ttsLangMode === "auto" && detectSentenceLanguage(rawText) === "vi-VN");
+    const textToSpeak = isPrimarilyVietnamese
+      ? analysis.speakableText || rawText
+      : rawText;
 
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = "vi-VN";
-    if (viVoice) utter.voice = viVoice;
-    utter.rate = selectedProfile.rate;
-    utter.pitch = selectedProfile.pitch;
-    utter.onstart = () => setSpeaking(true);
-    utter.onend = () => setSpeaking(false);
-    utter.onerror = () => setSpeaking(false);
-    window.speechSynthesis.speak(utter);
+    const studioVoice = mapVoiceProfileToStudioVoice(selectedProfile.id);
+    setSynthesizingVoice(true);
+    try {
+      const res = await synthesizeAndPlaySmartTts({
+        scriptText: textToSpeak,
+        voiceName: studioVoice,
+        style: `${selectedProfile.nameEn} — ${selectedProfile.bestForEn}`,
+        ttsLanguage: ttsLangMode,
+        playbackRate: selectedProfile.rate,
+        uiLang: lang,
+        autoPlay: true,
+        onStart: () => setSpeaking(true),
+        onEnd: () => setSpeaking(false),
+        onError: (msg) => {
+          setVoiceNotice(msg);
+          setSpeaking(false);
+        },
+      });
+      if (res.audioDataUrl) {
+        setVoiceAudioUrl(res.audioDataUrl);
+      } else {
+        setVoiceAudioUrl(null);
+      }
+      if (res.notice) {
+        setVoiceNotice(res.notice);
+      }
+    } finally {
+      setSynthesizingVoice(false);
+    }
   };
 
   const handleStopSpeech = () => {
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-    }
+    stopSmartTts();
     setSpeaking(false);
   };
 
@@ -327,6 +350,16 @@ export function VoiceAndScriptRemixTab({
                 <strong className="text-slate-900 dark:text-slate-100">~{analysis.estimatedSeconds} giây</strong>
               </span>
               <div className="flex flex-wrap items-center gap-2 font-sans">
+                <select
+                  value={ttsLangMode}
+                  onChange={(e) => setTtsLangMode(e.target.value as TtsLanguageMode)}
+                  aria-label="Ngôn ngữ giọng đọc"
+                  className="px-2.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                >
+                  <option value="auto">Tự động (Việt ↔ Anh)</option>
+                  <option value="vi-VN">Tiếng Việt (vi-VN)</option>
+                  <option value="en-US">English (en-US)</option>
+                </select>
                 {speaking ? (
                   <button
                     type="button"
@@ -339,12 +372,29 @@ export function VoiceAndScriptRemixTab({
                 ) : (
                   <button
                     type="button"
-                    onClick={handleSpeakVoiceAi}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg whitespace-nowrap"
+                    disabled={synthesizingVoice}
+                    onClick={() => void handleSpeakVoiceAi()}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-60 rounded-lg whitespace-nowrap"
                   >
-                    <Volume2 className="w-3.5 h-3.5" />
-                    <span>Nghe thử Voice AI (-1 credit)</span>
+                    {synthesizingVoice ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Volume2 className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {synthesizingVoice ? "Đang tạo giọng AI..." : "Đọc Voice AI chuẩn (.WAV)"}
+                    </span>
                   </button>
+                )}
+                {voiceAudioUrl && (
+                  <a
+                    href={voiceAudioUrl}
+                    download={`SocialFlow-VoiceAI-${selectedProfile.id}.${voiceAudioUrl.startsWith("data:audio/mpeg") ? "mp3" : "wav"}`}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 rounded-lg whitespace-nowrap"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>{voiceAudioUrl.startsWith("data:audio/mpeg") ? "Tải .MP3" : "Tải .WAV"}</span>
+                  </a>
                 )}
                 <button
                   type="button"
@@ -364,6 +414,12 @@ export function VoiceAndScriptRemixTab({
                 </button>
               </div>
             </div>
+
+            {voiceAudioUrl && (
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
+                <audio controls src={voiceAudioUrl} className="w-full h-9" />
+              </div>
+            )}
 
             {analysis.tipsVi.length > 0 && (
               <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-1 text-xs text-slate-600 dark:text-slate-400">
