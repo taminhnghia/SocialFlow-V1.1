@@ -2457,7 +2457,46 @@ interface ClientApprovalPack {
   decidedAt?: string;
 }
 
-const approvalPacksMap = new Map<string, ClientApprovalPack>();
+const approvalPacksMap = new Map<string, ClientApprovalPack>([
+  [
+    "demo-roar-pack",
+    {
+      token: "demo-roar-pack",
+      brandName: "ROAR COFFEE®",
+      campaignTitle: "Bộ Nội Dung Tuần Lễ Rang Mộc Đặc Sản (Đa Kênh)",
+      agencyName: "SocialFlow Creative Studio",
+      status: "pending",
+      createdAt: new Date(Date.now() - 1000 * 60 * 90).toISOString(),
+      items: [
+        {
+          channel: "Fanpage ROAR COFFEE Official",
+          platform: "facebook",
+          title: "Bí mật giữ trọn hương Chocolate trong mẻ Robusta Honey rang mới 24h",
+          content:
+            "Không phải hạt cà phê nào đậm vị cũng cần tẩm bơ hay hương liệu.\n\nTại xưởng rang ROAR, mỗi mẻ Robusta Honey Đắk Lắk được rang mộc chuẩn hồ sơ nhiệt độ và đóng van 1 chiều ngay sau khi nguội để giữ trọn hậu ngọt kéo dài.\n\nAnh chị chủ quán cần mẫu thử 500g test máy pha hoặc phin truyền thống, bình luận 'MẪU THỬ' ngay bên dưới nhé.",
+          autoPlug: "Đặt nhanh gói mẫu thử 250g/500g kèm ưu đãi vận chuyển tại: ?promo=flash-sale-roar",
+          scheduledAt: "Thứ 6 · 07:30 GMT+7",
+        },
+        {
+          channel: "TikTok @roarcoffee.vn",
+          platform: "tiktok",
+          title: "Kịch bản TikTok 30s: Cận cảnh mẻ rang nổ lần 1 & chiết xuất Espresso crema dày",
+          content:
+            "[0-3s Hook] Bạn có tin 1 ly Espresso thơm lừng không cần tẩm hương liệu?\n[3-15s Proof] Quay cận hạt rang mộc mở van 1 chiều, lớp crema vàng hổ phách rót chậm.\n[15-30s CTA] Bấm giỏ hàng hoặc quét QR góc màn hình để nhận gói test giá sỉ hôm nay.",
+          scheduledAt: "Thứ 6 · 19:30 GMT+7",
+        },
+        {
+          channel: "Zalo OA ROAR Sỉ & Quán",
+          platform: "zalo",
+          title: "Tin nhắn chăm sóc khách sỉ cuối tuần — Nhắc lịch rang mẻ mới",
+          content:
+            "Chào anh/chị chủ quán, sáng mai xưởng có lịch rang mẻ Robusta Honey & Arabica Cầu Đất mới nhất trong tuần. Anh/chị kiểm tra kho hạt cuối tuần và nhắn số lượng để xưởng ưu tiên đóng gói giao sớm nhé!",
+          scheduledAt: "Thứ 7 · 08:00 GMT+7",
+        },
+      ],
+    },
+  ],
+]);
 
 app.get("/api/approvals", (_req, res) => {
   const list = Array.from(approvalPacksMap.values()).sort((a, b) =>
@@ -2547,11 +2586,885 @@ app.post("/api/approvals/:token/decision", (req, res) => {
   res.json({ ok: true, pack });
 });
 
+// 26. Customer Review & Testimonial Collector (?review=<token>)
+interface CustomerReviewRecord {
+  token: string;
+  orderCode: string;
+  customerName: string;
+  productName: string;
+  brandName: string;
+  voucherCode: string;
+  status: "pending" | "submitted";
+  rating?: number;
+  reviewerName?: string;
+  comment?: string;
+  photoDataUrl?: string;
+  sentiment?: "showcase" | "alert";
+  cskhResolved?: boolean;
+  createdAt: string;
+  submittedAt?: string;
+}
+
+const customerReviewsMap = new Map<string, CustomerReviewRecord>();
+
+// Seed 2 realistic reviews so the dashboard immediately demonstrates 5-star showcase & low-star CSKH alert
+(function seedInitialReviews() {
+  const now = new Date();
+  const sample1: CustomerReviewRecord = {
+    token: "demo-5star-roar",
+    orderCode: "ORD-26018",
+    customerName: "Chị Minh Anh",
+    productName: "Combo Robusta Honey & Arabica Cầu Đất 1kg",
+    brandName: "ROAR COFFEE®",
+    voucherCode: "THANKYOU10",
+    status: "submitted",
+    rating: 5,
+    reviewerName: "Nguyễn Minh Anh",
+    comment:
+      "Cà phê rang mới cực kỳ thơm, đóng gói van 1 chiều kỹ và giao nhanh trong ngày. Khách quán mình khen vị đậm hậu ngọt!",
+    sentiment: "showcase",
+    cskhResolved: true,
+    createdAt: new Date(now.getTime() - 86400_000).toISOString(),
+    submittedAt: new Date(now.getTime() - 72000_000).toISOString(),
+  };
+  const sample2: CustomerReviewRecord = {
+    token: "demo-alert-cskh",
+    orderCode: "ORD-26019",
+    customerName: "Anh Hoàng Tuấn",
+    productName: "Arabica Medium Roast 500g (Xay Phin)",
+    brandName: "ROAR COFFEE®",
+    voucherCode: "SORRY15",
+    status: "submitted",
+    rating: 3,
+    reviewerName: "Trần Hoàng Tuấn",
+    comment:
+      "Cà phê ngon nhưng hộp carton ngoài bị móp nhẹ do đơn vị vận chuyển giao trễ 1 ngày. Mong shop đóng kỹ hơn lần sau.",
+    sentiment: "alert",
+    cskhResolved: false,
+    createdAt: new Date(now.getTime() - 43200_000).toISOString(),
+    submittedAt: new Date(now.getTime() - 18000_000).toISOString(),
+  };
+  customerReviewsMap.set(sample1.token, sample1);
+  customerReviewsMap.set(sample2.token, sample2);
+})();
+
+app.get("/api/reviews", (_req, res) => {
+  const reviews = Array.from(customerReviewsMap.values()).sort((a, b) =>
+    (b.submittedAt || b.createdAt).localeCompare(a.submittedAt || a.createdAt),
+  );
+  res.json({ reviews: reviews.slice(0, 120) });
+});
+
+app.post("/api/reviews/links", (req, res) => {
+  const body = (req.body && typeof req.body === "object" ? req.body : {}) as {
+    orderCode?: string;
+    customerName?: string;
+    productName?: string;
+    brandName?: string;
+    voucherCode?: string;
+  };
+  const orderCode = String(body.orderCode || `ORD-${Date.now().toString().slice(-5)}`)
+    .trim()
+    .slice(0, 48);
+  const customerName = String(body.customerName || "Quý khách hàng").trim().slice(0, 80);
+  const productName = String(body.productName || "Đơn hàng SocialFlow").trim().slice(0, 140);
+  const brandName = String(body.brandName || "SocialFlow Store").trim().slice(0, 80);
+  const voucherCode = String(body.voucherCode || "THANKYOU10").trim().slice(0, 32);
+
+  const token = crypto.randomBytes(7).toString("base64url");
+  const record: CustomerReviewRecord = {
+    token,
+    orderCode,
+    customerName,
+    productName,
+    brandName,
+    voucherCode,
+    status: "pending",
+    createdAt: new Date().toISOString(),
+  };
+  customerReviewsMap.set(token, record);
+  if (customerReviewsMap.size > 300) {
+    const oldest = customerReviewsMap.keys().next().value;
+    if (oldest) customerReviewsMap.delete(oldest);
+  }
+  res.status(201).json({ ok: true, review: record });
+});
+
+app.get("/api/reviews/:token", (req, res) => {
+  const token = String(req.params.token || "").trim();
+  const record = customerReviewsMap.get(token);
+  if (!record) {
+    res.status(404).json({ error: "Liên kết đánh giá không tồn tại hoặc đã hết hạn." });
+    return;
+  }
+  res.json({ review: record });
+});
+
+app.post("/api/reviews/:token/submit", (req, res) => {
+  const token = String(req.params.token || "").trim();
+  const existing = customerReviewsMap.get(token);
+  if (!existing) {
+    res.status(404).json({ error: "Liên kết đánh giá không tồn tại hoặc đã hết hạn." });
+    return;
+  }
+
+  const body = (req.body && typeof req.body === "object" ? req.body : {}) as {
+    rating?: number;
+    reviewerName?: string;
+    comment?: string;
+    photoDataUrl?: string;
+  };
+  const rating = Math.round(Number(body.rating || 0));
+  if (!Number.isFinite(rating) || rating < 1 || rating > 5) {
+    res.status(400).json({ error: "Vui lòng chọn số sao từ 1 đến 5." });
+    return;
+  }
+  const comment = String(body.comment || "").trim().slice(0, 1200);
+  const reviewerName = String(body.reviewerName || existing.customerName).trim().slice(0, 80);
+
+  let safePhoto: string | undefined = undefined;
+  if (typeof body.photoDataUrl === "string" && body.photoDataUrl.trim()) {
+    const rawPhoto = body.photoDataUrl.trim();
+    const isAllowedImageDataUrl = /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(
+      rawPhoto,
+    );
+    if (!isAllowedImageDataUrl || rawPhoto.length > 650_000) {
+      res.status(400).json({
+        error: "Ảnh đính kèm không hợp lệ hoặc vượt quá giới hạn dung lượng (tối đa ~450KB JPG/PNG/WebP).",
+      });
+      return;
+    }
+    safePhoto = rawPhoto;
+  }
+
+  existing.status = "submitted";
+  existing.rating = rating;
+  existing.reviewerName = reviewerName || existing.customerName;
+  existing.comment = comment;
+  existing.photoDataUrl = safePhoto;
+  existing.sentiment = rating >= 4 ? "showcase" : "alert";
+  existing.cskhResolved = rating >= 4;
+  existing.submittedAt = new Date().toISOString();
+  customerReviewsMap.set(token, existing);
+
+  res.json({ ok: true, review: existing });
+});
+
+app.patch("/api/reviews/:token/resolve", (req, res) => {
+  const token = String(req.params.token || "").trim();
+  const existing = customerReviewsMap.get(token);
+  if (!existing) {
+    res.status(404).json({ error: "Không tìm thấy đánh giá này." });
+    return;
+  }
+  existing.cskhResolved = true;
+  customerReviewsMap.set(token, existing);
+  res.json({ ok: true, review: existing });
+});
+
+// 27. Mini Flash Sale / Lead Promo Landing Page Builder (?promo=<slug>)
+interface PromoPackageOption {
+  id: string;
+  name: string;
+  priceVnd: number;
+  originalPriceVnd: number;
+  bonusText: string;
+}
+
+interface PromoLeadEntry {
+  id: string;
+  promoSlug: string;
+  promoTitle: string;
+  fullName: string;
+  phone: string;
+  packageName: string;
+  quantity: number;
+  note: string;
+  createdAt: string;
+}
+
+interface PromoCampaignRecord {
+  slug: string;
+  brandName: string;
+  badgeText: string;
+  title: string;
+  subtitle: string;
+  expiresAt: string;
+  themeColor: "blue" | "emerald" | "amber" | "slate";
+  ctaLabel: string;
+  packages: PromoPackageOption[];
+  linkedHookId?: string;
+  views: number;
+  leads: PromoLeadEntry[];
+  createdAt: string;
+}
+
+const promoCampaignsMap = new Map<string, PromoCampaignRecord>();
+
+// Seed 1 live Flash Sale campaign so users can test ?promo=flash-sale-roar immediately
+(function seedInitialPromo() {
+  const expires = new Date(Date.now() + 48 * 3600_000).toISOString();
+  promoCampaignsMap.set("flash-sale-roar", {
+    slug: "flash-sale-roar",
+    brandName: "ROAR COFFEE®",
+    badgeText: "Ưu đãi Giới hạn 48 Giờ · Tặng 100% Phí Vận Chuyển",
+    title: "Combo Rang Mộc Đặc Sản — Tiết Kiệm Đến 25% Cho Chủ Quán & Tín Đồ Cà Phê",
+    subtitle:
+      "Rang mới trong 24h trước khi giao, giữ trọn hương vị tự nhiên. Đăng ký giữ suất ưu đãi hoặc nhận gói mẫu thử miễn phí cho quán ngay hôm nay.",
+    expiresAt: expires,
+    themeColor: "amber",
+    ctaLabel: "Giữ suất ưu đãi ngay",
+    packages: [
+      {
+        id: "pkg-sample",
+        name: "Gói Dùng Thử Chủ Quán (3x250g)",
+        priceVnd: 199_000,
+        originalPriceVnd: 270_000,
+        bonusText: "Tặng bảng công thức pha máy chuẩn vị",
+      },
+      {
+        id: "pkg-combo-2kg",
+        name: "Combo Tiết Kiệm 2kg (Robusta + Arabica)",
+        priceVnd: 540_000,
+        originalPriceVnd: 680_000,
+        bonusText: "Miễn phí ship toàn quốc + Túi van 1 chiều",
+      },
+      {
+        id: "pkg-wholesale-10kg",
+        name: "Gói Sỉ Quán Khởi Nghiệp 10kg",
+        priceVnd: 2_350_000,
+        originalPriceVnd: 2_900_000,
+        bonusText: "Chiết khấu sỉ + Hỗ trợ setup máy xay",
+      },
+    ],
+    views: 128,
+    leads: [
+      {
+        id: "pl-seed-1",
+        promoSlug: "flash-sale-roar",
+        promoTitle: "Combo Rang Mộc Đặc Sản",
+        fullName: "Lê Quốc Bảo",
+        phone: "0908445123",
+        packageName: "Gói Dùng Thử Chủ Quán (3x250g)",
+        quantity: 1,
+        note: "Gửi giúp mình loại rang vừa pha máy Espresso nhé",
+        createdAt: new Date(Date.now() - 3600_000).toISOString(),
+      },
+    ],
+    createdAt: new Date(Date.now() - 86400_000).toISOString(),
+  });
+})();
+
+app.get("/api/promos", (_req, res) => {
+  const promos = Array.from(promoCampaignsMap.values()).sort((a, b) =>
+    b.createdAt.localeCompare(a.createdAt),
+  );
+  res.json({ promos: promos.slice(0, 60) });
+});
+
+app.post("/api/promos", (req, res) => {
+  const body = (req.body && typeof req.body === "object" ? req.body : {}) as {
+    slug?: string;
+    brandName?: string;
+    badgeText?: string;
+    title?: string;
+    subtitle?: string;
+    expiresAt?: string;
+    themeColor?: string;
+    ctaLabel?: string;
+    packages?: PromoPackageOption[];
+    linkedHookId?: string;
+  };
+
+  const rawSlug = String(body.slug || `promo-${Date.now().toString().slice(-5)}`)
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48);
+
+  if (rawSlug.length < 3) {
+    res.status(400).json({ error: "Đường dẫn (slug) tối thiểu 3 ký tự chữ không dấu hoặc số." });
+    return;
+  }
+
+  const title = String(body.title || "").trim().slice(0, 180);
+  if (title.length < 4) {
+    res.status(400).json({ error: "Vui lòng nhập tiêu đề chiến dịch tối thiểu 4 ký tự." });
+    return;
+  }
+
+  const rawPackages = Array.isArray(body.packages) ? body.packages.slice(0, 6) : [];
+  if (rawPackages.length === 0) {
+    res.status(400).json({ error: "Cần ít nhất 1 gói ưu đãi trên trang chiến dịch." });
+    return;
+  }
+
+  const allowedColors = new Set(["blue", "emerald", "amber", "slate"]);
+  const themeColor = (
+    allowedColors.has(String(body.themeColor)) ? body.themeColor : "blue"
+  ) as PromoCampaignRecord["themeColor"];
+
+  const existing = promoCampaignsMap.get(rawSlug);
+  const record: PromoCampaignRecord = {
+    slug: rawSlug,
+    brandName: String(body.brandName || "SocialFlow Store").trim().slice(0, 80),
+    badgeText: String(body.badgeText || "Ưu đãi giới hạn").trim().slice(0, 120),
+    title,
+    subtitle: String(body.subtitle || "").trim().slice(0, 500),
+    expiresAt:
+      body.expiresAt && !Number.isNaN(Date.parse(body.expiresAt))
+        ? new Date(body.expiresAt).toISOString()
+        : new Date(Date.now() + 48 * 3600_000).toISOString(),
+    themeColor,
+    ctaLabel: String(body.ctaLabel || "Đăng ký giữ ưu đãi ngay").trim().slice(0, 60),
+    packages: rawPackages.map((p, idx) => ({
+      id: String(p.id || `pkg-${idx + 1}`).slice(0, 32),
+      name: String(p.name || `Gói ưu đãi ${idx + 1}`).trim().slice(0, 120),
+      priceVnd: Math.max(0, Math.round(Number(p.priceVnd || 0))),
+      originalPriceVnd: Math.max(0, Math.round(Number(p.originalPriceVnd || 0))),
+      bonusText: String(p.bonusText || "").trim().slice(0, 160),
+    })),
+    linkedHookId: body.linkedHookId ? String(body.linkedHookId).trim().slice(0, 64) : undefined,
+    views: existing?.views ?? 0,
+    leads: existing?.leads ?? [],
+    createdAt: existing?.createdAt ?? new Date().toISOString(),
+  };
+
+  promoCampaignsMap.set(rawSlug, record);
+  if (promoCampaignsMap.size > 100) {
+    const oldest = promoCampaignsMap.keys().next().value;
+    if (oldest) promoCampaignsMap.delete(oldest);
+  }
+  res.status(201).json({ ok: true, promo: record });
+});
+
+app.get("/api/promos/:slug", (req, res) => {
+  const slug = String(req.params.slug || "").trim().toLowerCase();
+  const promo = promoCampaignsMap.get(slug);
+  if (!promo) {
+    res.status(404).json({ error: "Trang chiến dịch không tồn tại hoặc đã kết thúc." });
+    return;
+  }
+  promo.views += 1;
+  // Return public-safe promo without exposing other buyers' PII
+  res.json({
+    promo: {
+      slug: promo.slug,
+      brandName: promo.brandName,
+      badgeText: promo.badgeText,
+      title: promo.title,
+      subtitle: promo.subtitle,
+      expiresAt: promo.expiresAt,
+      themeColor: promo.themeColor,
+      ctaLabel: promo.ctaLabel,
+      packages: promo.packages,
+      views: promo.views,
+      leadCount: promo.leads.length,
+    },
+  });
+});
+
+// 28. Public Inbound Workflow Webhook Receiver (/api/webhooks/in/:hookId)
+interface WorkflowInboundHook {
+  hookId: string;
+  workflowId: string;
+  workflowName: string;
+  secretToken?: string;
+  forwardUrl?: string;
+  active: boolean;
+  hitCount: number;
+  lastReceivedAt: string | null;
+  recentPayloads: Array<{
+    id: string;
+    receivedAt: string;
+    source: string;
+    payload: Record<string, unknown>;
+  }>;
+  createdAt: string;
+}
+
+const workflowInboundHooksMap = new Map<string, WorkflowInboundHook>();
+
+// Seed 1 ready-to-use Inbound Webhook so users can test immediately
+(function seedInitialHook() {
+  workflowInboundHooksMap.set("wh-lead-vietqr", {
+    hookId: "wh-lead-vietqr",
+    workflowId: "wf-branch-lead-vietqr",
+    workflowName: "Bắt Bình Luận / Form Promo → Rẽ Nhánh IF → VietQR & Telegram",
+    active: true,
+    hitCount: 1,
+    lastReceivedAt: new Date(Date.now() - 1800_000).toISOString(),
+    recentPayloads: [
+      {
+        id: "hit-seed-1",
+        receivedAt: new Date(Date.now() - 1800_000).toISOString(),
+        source: "Promo Landing Page",
+        payload: {
+          customerName: "Lê Quốc Bảo",
+          phone: "0908445123",
+          packageName: "Gói Dùng Thử Chủ Quán (3x250g)",
+          hasPhone: true,
+        },
+      },
+    ],
+    createdAt: new Date(Date.now() - 86400_000).toISOString(),
+  });
+})();
+
+async function dispatchInboundHookTrigger(
+  hook: WorkflowInboundHook,
+  source: string,
+  payload: Record<string, unknown>,
+) {
+  const startedAt = Date.now();
+  const hitId = `hit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  hook.hitCount += 1;
+  hook.lastReceivedAt = new Date().toISOString();
+  hook.recentPayloads.unshift({
+    id: hitId,
+    receivedAt: hook.lastReceivedAt,
+    source: source.slice(0, 60),
+    payload,
+  });
+  if (hook.recentPayloads.length > 25) hook.recentPayloads.length = 25;
+
+  let httpStatus = 200;
+  let status: WorkflowExecutionRecord["status"] = "success";
+  let responsePreview = `Đã nhận Inbound Webhook từ ${source} · Kích hoạt luồng thành công`;
+
+  if (hook.forwardUrl && isSafeExternalWebhookUrl(hook.forwardUrl)) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6000);
+    try {
+      const resp = await fetch(hook.forwardUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "User-Agent": "SocialFlow-InboundForwarder/1.0",
+        },
+        body: JSON.stringify({
+          hookId: hook.hookId,
+          workflowId: hook.workflowId,
+          workflowName: hook.workflowName,
+          source,
+          receivedAt: hook.lastReceivedAt,
+          data: payload,
+        }),
+        signal: controller.signal,
+      });
+      httpStatus = resp.status;
+      responsePreview = (await resp.text()).slice(0, 220) || `HTTP ${resp.status}`;
+      if (!resp.ok) status = "failed";
+    } catch (err) {
+      httpStatus = 502;
+      status = "failed";
+      responsePreview = err instanceof Error ? err.message : "Forward timeout";
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  const execRec: WorkflowExecutionRecord = {
+    id: `exec-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    workflowId: hook.workflowId,
+    workflowName: hook.workflowName,
+    nodeLabel: `Inbound Webhook (${hook.hookId})`,
+    triggerType: "inbound_webhook",
+    targetUrl: hook.forwardUrl,
+    status,
+    httpStatus,
+    attempts: 1,
+    durationMs: Math.max(12, Date.now() - startedAt),
+    responsePreview,
+    payloadSummary: payload,
+    executedAt: new Date().toISOString(),
+  };
+  workflowExecutionHistory.unshift(execRec);
+  if (workflowExecutionHistory.length > 100) workflowExecutionHistory.length = 100;
+  return { hitId, record: execRec };
+}
+
+app.post("/api/promos/:slug/lead", async (req, res) => {
+  const slug = String(req.params.slug || "").trim().toLowerCase();
+  const promo = promoCampaignsMap.get(slug);
+  if (!promo) {
+    res.status(404).json({ error: "Trang chiến dịch không tồn tại hoặc đã kết thúc." });
+    return;
+  }
+
+  const body = (req.body && typeof req.body === "object" ? req.body : {}) as {
+    fullName?: string;
+    phone?: string;
+    packageName?: string;
+    quantity?: number;
+    note?: string;
+  };
+
+  const fullName = String(body.fullName || "").trim().slice(0, 80);
+  const digits = String(body.phone || "").replace(/[^0-9]/g, "");
+  if (fullName.length < 2) {
+    res.status(400).json({ error: "Vui lòng nhập họ tên tối thiểu 2 ký tự." });
+    return;
+  }
+  if (digits.length < 9 || digits.length > 11) {
+    res.status(400).json({ error: "Vui lòng nhập số điện thoại hợp lệ (9–11 chữ số)." });
+    return;
+  }
+
+  const lead: PromoLeadEntry = {
+    id: `pl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    promoSlug: promo.slug,
+    promoTitle: promo.title,
+    fullName,
+    phone: digits,
+    packageName: String(body.packageName || promo.packages[0]?.name || "Gói ưu đãi").slice(0, 120),
+    quantity: Math.min(999, Math.max(1, Math.round(Number(body.quantity || 1)))),
+    note: String(body.note || "").trim().slice(0, 400),
+    createdAt: new Date().toISOString(),
+  };
+
+  promo.leads.unshift(lead);
+  if (promo.leads.length > 200) promo.leads.length = 200;
+
+  let workflowTriggered = false;
+  const targetHookId = promo.linkedHookId || "wh-lead-vietqr";
+  const linkedHook = workflowInboundHooksMap.get(targetHookId);
+  if (linkedHook && linkedHook.active) {
+    await dispatchInboundHookTrigger(linkedHook, `Promo ?promo=${promo.slug}`, {
+      leadId: lead.id,
+      customerName: lead.fullName,
+      phone: lead.phone,
+      packageName: lead.packageName,
+      quantity: lead.quantity,
+      note: lead.note,
+      hasPhone: true,
+    });
+    workflowTriggered = true;
+  }
+
+  res.status(201).json({ ok: true, lead, workflowTriggered });
+});
+
+app.get("/api/workflows/hooks", (_req, res) => {
+  const hooks = Array.from(workflowInboundHooksMap.values()).map((h) => ({
+    ...h,
+    hasSecret: Boolean(h.secretToken),
+    secretToken: h.secretToken ? `${h.secretToken.slice(0, 4)}••••` : undefined,
+  }));
+  res.json({ hooks });
+});
+
+app.post("/api/workflows/hooks", (req, res) => {
+  const body = (req.body && typeof req.body === "object" ? req.body : {}) as {
+    hookId?: string;
+    workflowId?: string;
+    workflowName?: string;
+    secretToken?: string;
+    forwardUrl?: string;
+    active?: boolean;
+  };
+
+  const forwardUrl = String(body.forwardUrl || "").trim();
+  if (forwardUrl && !isSafeExternalWebhookUrl(forwardUrl)) {
+    res.status(400).json({
+      error: "URL chuyển tiếp không hợp lệ. Chỉ chấp nhận địa chỉ HTTPS công khai.",
+    });
+    return;
+  }
+
+  const hookId =
+    String(body.hookId || "")
+      .toLowerCase()
+      .replace(/[^a-z0-9-_]/g, "")
+      .slice(0, 40) || `wh-${crypto.randomBytes(5).toString("hex")}`;
+
+  const existing = workflowInboundHooksMap.get(hookId);
+  const hook: WorkflowInboundHook = {
+    hookId,
+    workflowId: String(body.workflowId || existing?.workflowId || "wf-custom").slice(0, 64),
+    workflowName: String(body.workflowName || existing?.workflowName || "SocialFlow Workflow").slice(0, 120),
+    secretToken:
+      body.secretToken !== undefined
+        ? String(body.secretToken).trim().slice(0, 80) || undefined
+        : existing?.secretToken,
+    forwardUrl: forwardUrl || undefined,
+    active: body.active !== undefined ? Boolean(body.active) : existing?.active ?? true,
+    hitCount: existing?.hitCount ?? 0,
+    lastReceivedAt: existing?.lastReceivedAt ?? null,
+    recentPayloads: existing?.recentPayloads ?? [],
+    createdAt: existing?.createdAt ?? new Date().toISOString(),
+  };
+
+  workflowInboundHooksMap.set(hookId, hook);
+  res.status(201).json({
+    ok: true,
+    hook: {
+      ...hook,
+      hasSecret: Boolean(hook.secretToken),
+      secretToken: hook.secretToken ? `${hook.secretToken.slice(0, 4)}••••` : undefined,
+    },
+  });
+});
+
+app.post("/api/webhooks/in/:hookId", async (req, res) => {
+  const hookId = String(req.params.hookId || "").trim().toLowerCase();
+  const hook = workflowInboundHooksMap.get(hookId);
+  if (!hook) {
+    res.status(404).json({ error: "Không tìm thấy Inbound Webhook Endpoint này." });
+    return;
+  }
+  if (!hook.active) {
+    res.status(403).json({ error: "Endpoint Webhook này đang tạm tắt trong Workflow Canvas." });
+    return;
+  }
+  if (hook.secretToken) {
+    const provided = String(req.header("x-webhook-secret") || "").trim();
+    const expectedBuf = Buffer.from(hook.secretToken);
+    const providedBuf = Buffer.from(provided);
+    if (
+      expectedBuf.length !== providedBuf.length ||
+      !crypto.timingSafeEqual(expectedBuf, providedBuf)
+    ) {
+      res.status(401).json({ error: "Sai hoặc thiếu header x-webhook-secret." });
+      return;
+    }
+  }
+
+  const rawPayload =
+    req.body && typeof req.body === "object" && !Array.isArray(req.body)
+      ? (req.body as Record<string, unknown>)
+      : { value: String(req.body ?? "") };
+
+  const source = String(req.header("x-webhook-source") || "External HTTPS Client").slice(0, 60);
+  const result = await dispatchInboundHookTrigger(hook, source, rawPayload);
+  res.status(201).json({
+    ok: true,
+    hookId: hook.hookId,
+    workflowId: hook.workflowId,
+    hitId: result.hitId,
+    executionId: result.record.id,
+    status: result.record.status,
+  });
+});
+
+// 29. Scheduled Server Cron Jobs for Workflow Canvas (/api/workflows/crons)
+interface WorkflowCronJob {
+  id: string;
+  workflowId: string;
+  workflowName: string;
+  scheduleType: "daily" | "interval_min";
+  timeHHMM: string;
+  intervalMinutes: number;
+  enabled: boolean;
+  webhookUrl?: string;
+  payloadNote: string;
+  runCount: number;
+  lastRunAt: string | null;
+  lastRunDateKey?: string;
+  lastRunEpochMs?: number;
+  createdAt: string;
+}
+
+const workflowCronJobsMap = new Map<string, WorkflowCronJob>();
+
+// Seed 2 practical GMT+7 Cron schedules
+(function seedInitialCrons() {
+  workflowCronJobsMap.set("cron-morning-rss", {
+    id: "cron-morning-rss",
+    workflowId: "wf-rss-ai-postiz",
+    workflowName: "Thu hoạch RSS sáng → AI Content 1→6 → Gửi nháp Publish Hub",
+    scheduleType: "daily",
+    timeHHMM: "07:30",
+    intervalMinutes: 60,
+    enabled: true,
+    payloadNote: "Quét nguồn RSS ngành hàng & gửi thông báo sáng",
+    runCount: 4,
+    lastRunAt: new Date(Date.now() - 14400_000).toISOString(),
+    createdAt: new Date(Date.now() - 172800_000).toISOString(),
+  });
+  workflowCronJobsMap.set("cron-evening-digest", {
+    id: "cron-evening-digest",
+    workflowId: "wf-branch-lead-vietqr",
+    workflowName: "Tổng hợp đơn VietQR & Tồn kho thấp cuối ngày → Telegram",
+    scheduleType: "daily",
+    timeHHMM: "20:00",
+    intervalMinutes: 120,
+    enabled: true,
+    payloadNote: "Báo cáo doanh thu & cảnh báo SKU dưới định mức",
+    runCount: 7,
+    lastRunAt: new Date(Date.now() - 43200_000).toISOString(),
+    createdAt: new Date(Date.now() - 259200_000).toISOString(),
+  });
+})();
+
+async function executeWorkflowCronJob(job: WorkflowCronJob, triggerLabel: "server_cron" | "cron_manual") {
+  const startedAt = Date.now();
+  let httpStatus = 200;
+  let status: WorkflowExecutionRecord["status"] = "success";
+  let responsePreview = `Cron (${job.scheduleType === "daily" ? job.timeHHMM + " GMT+7" : "mỗi " + job.intervalMinutes + " phút"}) thực thi thành công`;
+
+  if (job.webhookUrl && isSafeExternalWebhookUrl(job.webhookUrl)) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6500);
+    try {
+      const resp = await fetch(job.webhookUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "User-Agent": "SocialFlow-CronEngine/1.0",
+        },
+        body: JSON.stringify({
+          cronId: job.id,
+          workflowId: job.workflowId,
+          workflowName: job.workflowName,
+          note: job.payloadNote,
+          triggeredAt: new Date().toISOString(),
+        }),
+        signal: controller.signal,
+      });
+      httpStatus = resp.status;
+      responsePreview = (await resp.text()).slice(0, 220) || `HTTP ${resp.status}`;
+      if (!resp.ok) status = "failed";
+    } catch (err) {
+      httpStatus = 502;
+      status = "failed";
+      responsePreview = err instanceof Error ? err.message : "Cron webhook timeout";
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  job.runCount += 1;
+  job.lastRunAt = new Date().toISOString();
+  job.lastRunEpochMs = Date.now();
+
+  const record: WorkflowExecutionRecord = {
+    id: `exec-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    workflowId: job.workflowId,
+    workflowName: job.workflowName,
+    nodeLabel: `Lịch Cron · ${job.scheduleType === "daily" ? job.timeHHMM : `${job.intervalMinutes}m`}`,
+    triggerType: triggerLabel,
+    targetUrl: job.webhookUrl,
+    status,
+    httpStatus,
+    attempts: 1,
+    durationMs: Math.max(15, Date.now() - startedAt),
+    responsePreview,
+    payloadSummary: { cronId: job.id, note: job.payloadNote },
+    executedAt: job.lastRunAt,
+  };
+  workflowExecutionHistory.unshift(record);
+  if (workflowExecutionHistory.length > 100) workflowExecutionHistory.length = 100;
+  return record;
+}
+
+function startWorkflowCronTicker() {
+  setInterval(() => {
+    const now = new Date();
+    const gmt7 = new Date(now.getTime() + 7 * 3600_000);
+    const hh = String(gmt7.getUTCHours()).padStart(2, "0");
+    const mm = String(gmt7.getUTCMinutes()).padStart(2, "0");
+    const currentHHMM = `${hh}:${mm}`;
+    const dateKey = `${gmt7.getUTCFullYear()}-${gmt7.getUTCMonth() + 1}-${gmt7.getUTCDate()}-${currentHHMM}`;
+
+    for (const job of workflowCronJobsMap.values()) {
+      if (!job.enabled) continue;
+      if (job.scheduleType === "daily") {
+        if (job.timeHHMM === currentHHMM && job.lastRunDateKey !== dateKey) {
+          job.lastRunDateKey = dateKey;
+          void executeWorkflowCronJob(job, "server_cron");
+        }
+      } else {
+        const intervalMs = Math.max(5, job.intervalMinutes) * 60_000;
+        if (!job.lastRunEpochMs || Date.now() - job.lastRunEpochMs >= intervalMs) {
+          void executeWorkflowCronJob(job, "server_cron");
+        }
+      }
+    }
+  }, 30_000);
+}
+
+app.get("/api/workflows/crons", (_req, res) => {
+  const crons = Array.from(workflowCronJobsMap.values()).sort((a, b) =>
+    b.createdAt.localeCompare(a.createdAt),
+  );
+  res.json({ crons });
+});
+
+app.post("/api/workflows/crons", (req, res) => {
+  const body = (req.body && typeof req.body === "object" ? req.body : {}) as {
+    id?: string;
+    workflowId?: string;
+    workflowName?: string;
+    scheduleType?: "daily" | "interval_min";
+    timeHHMM?: string;
+    intervalMinutes?: number;
+    enabled?: boolean;
+    webhookUrl?: string;
+    payloadNote?: string;
+  };
+
+  const webhookUrl = String(body.webhookUrl || "").trim();
+  if (webhookUrl && !isSafeExternalWebhookUrl(webhookUrl)) {
+    res.status(400).json({
+      error: "URL Webhook không hợp lệ. Chỉ chấp nhận địa chỉ HTTPS công khai.",
+    });
+    return;
+  }
+
+  const timeHHMM = /^\d{2}:\d{2}$/.test(String(body.timeHHMM || ""))
+    ? String(body.timeHHMM)
+    : "08:00";
+
+  const id = String(body.id || `cron-${Date.now().toString(36)}`).slice(0, 48);
+  const existing = workflowCronJobsMap.get(id);
+  const job: WorkflowCronJob = {
+    id,
+    workflowId: String(body.workflowId || existing?.workflowId || "wf-custom").slice(0, 64),
+    workflowName: String(body.workflowName || existing?.workflowName || "SocialFlow Workflow").slice(0, 120),
+    scheduleType: body.scheduleType === "interval_min" ? "interval_min" : "daily",
+    timeHHMM,
+    intervalMinutes: Math.min(1440, Math.max(5, Math.round(Number(body.intervalMinutes || 60)))),
+    enabled: body.enabled !== undefined ? Boolean(body.enabled) : existing?.enabled ?? true,
+    webhookUrl: webhookUrl || undefined,
+    payloadNote: String(body.payloadNote || existing?.payloadNote || "Chạy định kỳ tự động").slice(0, 200),
+    runCount: existing?.runCount ?? 0,
+    lastRunAt: existing?.lastRunAt ?? null,
+    lastRunDateKey: existing?.lastRunDateKey,
+    lastRunEpochMs: existing?.lastRunEpochMs,
+    createdAt: existing?.createdAt ?? new Date().toISOString(),
+  };
+
+  workflowCronJobsMap.set(id, job);
+  res.status(201).json({ ok: true, cron: job });
+});
+
+app.delete("/api/workflows/crons/:id", (req, res) => {
+  const id = String(req.params.id || "").trim();
+  if (!workflowCronJobsMap.delete(id)) {
+    res.status(404).json({ error: "Không tìm thấy lịch Cron này." });
+    return;
+  }
+  res.json({ ok: true });
+});
+
+app.post("/api/workflows/crons/:id/run-now", async (req, res) => {
+  const id = String(req.params.id || "").trim();
+  const job = workflowCronJobsMap.get(id);
+  if (!job) {
+    res.status(404).json({ error: "Không tìm thấy lịch Cron này." });
+    return;
+  }
+  const record = await executeWorkflowCronJob(job, "cron_manual");
+  res.json({ ok: record.status !== "failed", cron: job, record });
+});
+
 // Always register outbound URL safety validator (active in both Node server & Vercel Serverless)
 registerSafeUrlValidator(isSafeExternalWebhookUrl);
 
 async function startServer() {
   startAutonomousCronWorker(isSafeExternalWebhookUrl);
+  startWorkflowCronTicker();
   if (!process.env.VERCEL && process.env.NODE_ENV !== "production") {
     // Serve a clean no-WebSocket @vite/client shim so HMR WebSocket errors never occur behind HTTPS proxies
     app.get("/@vite/client", (_req, res) => {

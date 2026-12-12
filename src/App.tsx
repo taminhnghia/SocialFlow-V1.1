@@ -176,6 +176,16 @@ const ClientApprovalPortalView = lazy(() =>
     default: m.ClientApprovalPortalView,
   })),
 );
+const ReviewCollectorPortalView = lazy(() =>
+  import("./components/ReviewCollectorPortalView").then((m) => ({
+    default: m.ReviewCollectorPortalView,
+  })),
+);
+const PromoLandingPortalView = lazy(() =>
+  import("./components/PromoLandingPortalView").then((m) => ({
+    default: m.PromoLandingPortalView,
+  })),
+);
 
 // Hover-triggered chunk prefetch map so switching tabs feels 0ms instant
 const PREFETCH_LOADERS: Record<NavSection, () => Promise<unknown>> = {
@@ -607,6 +617,14 @@ export default function App() {
   const [approvalPortalToken, setApprovalPortalToken] = useState<string | null>(() => {
     if (typeof window === "undefined") return null;
     return new URLSearchParams(window.location.search).get("approval") || null;
+  });
+  const [reviewPortalToken, setReviewPortalToken] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    return new URLSearchParams(window.location.search).get("review") || null;
+  });
+  const [promoPortalSlug, setPromoPortalSlug] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    return new URLSearchParams(window.location.search).get("promo") || null;
   });
 
   // Auth & Cloud Sync State
@@ -2161,6 +2179,46 @@ export default function App() {
     );
   }
 
+  // Fullscreen Public Customer Review Collector (?review=<token>)
+  if (reviewPortalToken) {
+    return (
+      <Suspense fallback={lazyFallback}>
+        <ReviewCollectorPortalView
+          token={reviewPortalToken}
+          lang={lang}
+          onExitPortal={() => {
+            setReviewPortalToken(null);
+            if (typeof window !== "undefined") {
+              const url = new URL(window.location.href);
+              url.searchParams.delete("review");
+              window.history.replaceState({}, "", url.pathname + url.search);
+            }
+          }}
+        />
+      </Suspense>
+    );
+  }
+
+  // Fullscreen Public Mini Flash Sale & Promo Page (?promo=<slug>)
+  if (promoPortalSlug) {
+    return (
+      <Suspense fallback={lazyFallback}>
+        <PromoLandingPortalView
+          slug={promoPortalSlug}
+          lang={lang}
+          onExitPortal={() => {
+            setPromoPortalSlug(null);
+            if (typeof window !== "undefined") {
+              const url = new URL(window.location.href);
+              url.searchParams.delete("promo");
+              window.history.replaceState({}, "", url.pathname + url.search);
+            }
+          }}
+        />
+      </Suspense>
+    );
+  }
+
   // Fullscreen Public Order & Roast Tracking Portal (?track=1)
   if (trackPortalState.open) {
     return (
@@ -3485,6 +3543,8 @@ export default function App() {
                 onImportContacts={handleImportContacts}
                 onUpdateContact={handleUpdateContact}
                 onOpenSelfOrderPortal={openSelfOrderPortal}
+                onOpenReviewPortal={(token) => setReviewPortalToken(token)}
+                onOpenPromoPortal={(slug) => setPromoPortalSlug(slug)}
               />
             )}
 

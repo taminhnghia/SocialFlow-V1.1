@@ -93,15 +93,15 @@ const ECOSYSTEM_MODULES: EcosystemModule[] = [
       "Freeform X/Y drag-and-drop node graph with IF/Switch/Merge/Delay routing and live JSON payloads.",
     toolsVi: [
       "Canvas X/Y kéo thả + Đường nối Bezier nhánh TRUE / FALSE & Merge",
+      "Lịch Cron Máy Chủ (GMT+7) & Link Webhook Đầu Vào riêng (/api/webhooks/in/...)",
       "Lịch sử thực thi Server & Hàng đợi Retry tự động 1 chạm",
-      "Kho Credential Vault tập trung (Meta, TikTok, Zalo, Telegram, SePay)",
-      "Xuất/Nhập file .JSON chia sẻ luồng giữa nhiều Workspace",
+      "Kho Credential Vault tập trung & Xuất/Nhập file .JSON chia sẻ luồng",
     ],
     toolsEn: [
       "Freeform X/Y node canvas with TRUE/FALSE Bezier branches & Merge",
+      "Server Cron schedules (GMT+7) & dedicated Public Inbound Webhook URLs",
       "Server-side execution history log & 1-click automatic Retry",
-      "Centralized Credential Vault for Meta, TikTok, Zalo, Telegram & Webhooks",
-      "Portable .JSON workflow export/import across client workspaces",
+      "Centralized Credential Vault & portable .JSON workflow export/import",
     ],
   },
   {
@@ -229,23 +229,23 @@ const ECOSYSTEM_MODULES: EcosystemModule[] = [
     category: "design",
     icon: Palette,
     code: "07",
-    titleVi: "Bộ 6 Công Cụ Thiết Kế Social & Ảnh Bán Hàng",
-    titleEn: "6-in-1 Social Graphic & Product Photo Suite",
+    titleVi: "Kho Media Tự Nén & 6 Studio Thiết Kế Social",
+    titleEn: "Smart Media Library & 6 Social Graphic Studios",
     summaryVi:
-      "Thiết kế nhanh ảnh bán hàng mỗi ngày không cần mở phần mềm ngoài: cắt đa tỷ lệ, đóng dấu logo hàng loạt, tạo Carousel & ảnh Feedback.",
+      "Lưu trữ tập trung, tự nén WebP/JPEG tiết kiệm 70% dung lượng và xử lý mọi ấn phẩm bán hàng ngay trong trình duyệt.",
     summaryEn:
-      "Handle daily visual production in-house: Carousel Builder, Multi-Crop, Batch Watermark & Feedback cards.",
+      "Central WebP/JPEG asset compressor plus in-browser Carousel, Multi-Crop, Watermark & Feedback studios.",
     toolsVi: [
+      "Kho Ảnh & Media Tập Trung tự nén WebP/JPG & gắn thẳng sang Publish Hub",
       "Carousel Studio thiết kế bộ ảnh trượt 5–8 slide chuẩn Facebook/Instagram",
       "Multi-Platform Crop cắt 1 ảnh gốc ra 1:1, 4:5, 9:16, 16:9 cùng lúc",
-      "Batch Watermark Studio đóng logo & chữ ký hàng loạt ảnh sản phẩm",
-      "Before/After Feedback Studio · Brand Card Designer · Event Invite & Khung Avatar",
+      "Batch Watermark · Before/After Feedback · Brand Card & Khung Avatar",
     ],
     toolsEn: [
+      "Central Media Asset Library with WebP/JPEG compression & Publish handoff",
       "Carousel Studio for multi-slide Facebook/Instagram educational decks",
       "Multi-Platform Crop exporting 1:1, 4:5, 9:16 & 16:9 simultaneously",
-      "Batch Watermark Studio stamping brand marks across product batches",
-      "Before/After Feedback Cards, Brand Card Designer & Avatar Frame Builder",
+      "Batch Watermark, Before/After Feedback Cards & Avatar Frame Builder",
     ],
   },
   {
@@ -308,16 +308,16 @@ const ECOSYSTEM_MODULES: EcosystemModule[] = [
     summaryEn:
       "Full wholesale & operations stack: B2B Kanban, quotations, receivables, lot expiry & shifts.",
     toolsVi: [
-      "B2B Sales Kanban · B2B Quotation Builder (xuất báo giá sỉ PDF/Word)",
-      "B2B Receivables quản lý công nợ phải thu & nhắc thanh toán tự động",
+      "Tồn kho SKU thực tế · Cảnh báo sắp hết hàng Telegram & Giá trị vốn COGS",
+      "B2B Sales Kanban · B2B Quotation Builder · Quản lý Công nợ phải thu",
       "Batch Expiry Radar cảnh báo hạn lô sản xuất · Supply & Đơn định kỳ",
-      "Quick Contract & Receipt (hợp đồng/biên nhận nhanh) · Shift Roster & KPI ca trực",
+      "Cổng Đánh giá (?review=) · Trang Flash Sale (?promo=) & Ca trực KPI",
     ],
     toolsEn: [
-      "B2B Sales Kanban & instant B2B Quotation Builder",
-      "B2B Receivables tracking with automated payment reminders",
+      "SKU Inventory ledger with Low-Stock Telegram alerts & COGS valuation",
+      "B2B Sales Kanban, instant Quotations & Receivables reminders",
       "Batch Expiry Radar & Recurring Supply order schedules",
-      "Quick Contract/Receipt builder & Shift Roster KPI tracker",
+      "Customer Reviews (?review=), Flash Sale Builder (?promo=) & Shift KPI",
     ],
   },
   {
@@ -373,13 +373,31 @@ const ECOSYSTEM_MODULES: EcosystemModule[] = [
 const PUBLIC_PORTALS = [
   {
     param: "?approval=",
+    demoHref: "?approval=demo-roar-pack",
     nameVi: "Cổng Duyệt Bài Agency",
     nameEn: "Client Approval Portal",
     descVi: "Khách xem trước 6 kênh & bấm Duyệt/Góp ý không cần đăng nhập",
     descEn: "No-login client review & sign-off for multi-channel packs",
   },
   {
+    param: "?promo=",
+    demoHref: "?promo=flash-sale-roar",
+    nameVi: "Trang Flash Sale & Thu Lead",
+    nameEn: "Flash Sale Promo Landing",
+    descVi: "Trang ưu đãi có đếm ngược, chọn combo & đẩy Lead thẳng vào CRM/Workflow",
+    descEn: "Countdown promo page with package picker synced to CRM & Workflows",
+  },
+  {
+    param: "?review=",
+    demoHref: "?review=demo-5star-roar",
+    nameVi: "Cổng Đánh Giá & Quà Tặng",
+    nameEn: "Customer Review Collector",
+    descVi: "Khách chấm 1–5★ & up ảnh: 4–5★ xuất Card bán hàng, 1–3★ báo CSKH gấp",
+    descEn: "Collect verified ratings: 4–5★ social cards, ≤3★ urgent support alert",
+  },
+  {
     param: "?order=1",
+    demoHref: "?order=1",
     nameVi: "Cổng Tự Đặt Hàng QR",
     nameEn: "Self-Order QR Portal",
     descVi: "Khách quét QR tại bàn/bao bì tự đặt hàng kèm mã VietQR động",
@@ -387,6 +405,7 @@ const PUBLIC_PORTALS = [
   },
   {
     param: "?track=1",
+    demoHref: "?track=1",
     nameVi: "Tra Cứu Đơn & Lô Hàng",
     nameEn: "Order & Lot Tracker",
     descVi: "Khách tự tra tiến độ sản xuất, mã lô & hành trình vận đơn",
@@ -394,6 +413,7 @@ const PUBLIC_PORTALS = [
   },
   {
     param: "?catalog=1",
+    demoHref: "?catalog=1",
     nameVi: "Mini-Shop Link Bio",
     nameEn: "Link-Bio Mini Catalog",
     descVi: "Trang catalogue di động gắn TikTok/FB Bio gom trọn sản phẩm & link đặt hàng",
@@ -401,6 +421,7 @@ const PUBLIC_PORTALS = [
   },
   {
     param: "?calc=1",
+    demoHref: "?calc=1",
     nameVi: "Máy Tính Lợi Nhuận B2B",
     nameEn: "B2B Profit Calculator",
     descVi: "Công cụ kéo Lead sỉ tự tính giá vốn & biên lợi nhuận quán",
@@ -408,6 +429,7 @@ const PUBLIC_PORTALS = [
   },
   {
     param: "?quiz=1",
+    demoHref: "?quiz=1",
     nameVi: "Quiz Trải Nghiệm & Wiki",
     nameEn: "Taste Quiz & Wiki Docs",
     descVi: "Mini-app tư vấn chọn sản phẩm + Tài liệu hướng dẫn ?wiki=1",
@@ -426,16 +448,16 @@ const PRICING_TIERS: PricingTier[] = [
     limitSummaryVi: "3 Fanpage · 30.000 Credits · Không Watermark",
     limitSummaryEn: "3 Pages · 30,000 Credits · No Watermark",
     featuresVi: [
-      "Visual Workflow Canvas đa nhánh (tối đa 5 luồng + Credential Vault)",
-      "Publish Hub 6 kênh + Auto-Plug bình luận 1 + Hàng đợi Giờ Vàng",
-      "AI Content Engine (1→6) + URL/RSS Harvester + Voice Việt/Anh",
-      "11 Studio Thiết kế & In tem K80 + CRM chốt đơn VietQR + Mini P&L",
+      "Visual Workflow Canvas đa nhánh (5 luồng + Lịch Cron & Credential Vault)",
+      "Publish Hub 6 kênh + Kho Ảnh Media tự nén + Auto-Plug & Hàng đợi Giờ Vàng",
+      "AI Content Engine (1→6) + URL/RSS Harvester + Voice Việt/Anh song ngữ",
+      "12 Studio Thiết kế/In K80 + Tồn kho SKU + CRM VietQR & Mini P&L",
     ],
     featuresEn: [
-      "Visual Workflow Canvas (up to 5 flows + Credential Vault)",
-      "6-Channel Publish Hub + Auto-Plug + Golden-Hour Queue",
-      "AI Content Engine (1→6) + URL/RSS Harvester + Auto-Lang Voice",
-      "11 Design & Print Studios + VietQR CRM + Mini P&L Ledger",
+      "Visual Workflow Canvas (5 flows + Cron schedules & Credential Vault)",
+      "6-Channel Publish Hub + Smart Media Library + Auto-Plug & Golden Queue",
+      "AI Content Engine (1→6) + URL/RSS Harvester + Auto-Lang VN/EN Voice",
+      "12 Design/Print Studios + SKU Inventory + VietQR CRM & Mini P&L",
     ],
   },
   {
@@ -446,19 +468,19 @@ const PRICING_TIERS: PricingTier[] = [
     audienceEn: "SMEs, roasteries & multi-branch brands",
     monthlyVnd: 699_000,
     recommended: true,
-    limitSummaryVi: "15 Fanpage · 100.000 Credits · Full B2B & White-Label",
-    limitSummaryEn: "15 Pages · 100,000 Credits · Full B2B & White-Label",
+    limitSummaryVi: "15 Fanpage · 100.000 Credits · Full B2B & 8 Cổng Công Khai",
+    limitSummaryEn: "15 Pages · 100,000 Credits · Full B2B & 8 Public Portals",
     featuresVi: [
-      "Không giới hạn Workflow Canvas đa nhánh IF/Merge + Execution Retry",
-      "Full Publish Hub + Evergreen Auto-Repost + Bản đồ nhiệt Giờ Vàng & Viral",
-      "6 Cổng Công Khai (?approval, ?order, ?track, ?catalog, ?calc, ?quiz)",
-      "Full B2B Kanban, Công nợ, Hạn lô, War-Room TV, Báo cáo CEO & 5 User",
+      "Không giới hạn Workflow Canvas IF/Merge + Lịch Cron GMT+7 & Inbound Webhook",
+      "Full Publish Hub + Kho Media + Evergreen Repost + Giờ Vàng & Tái chế Viral",
+      "Trọn bộ 8 Cổng Công Khai (?approval, ?promo, ?review, ?order, ?track, ?catalog, ?calc, ?quiz)",
+      "Tồn kho SKU cảnh báo Telegram, B2B Kanban, Công nợ, War-Room TV & 5 User",
     ],
     featuresEn: [
-      "Unlimited multi-branch Workflow Canvas + Server Execution Retry",
-      "Full Publish Hub + Evergreen Repost + Best-Time Heatmap & Viral Recycler",
-      "All 6 Public Portals (Approvals, Self-Order, Tracker, Bio Shop, Calc)",
-      "Full B2B Kanban, Receivables, War-Room TV, CEO Exports & 5 seats",
+      "Unlimited Workflow Canvas IF/Merge + GMT+7 Cron & Inbound Webhooks",
+      "Full Publish Hub + Media Compressor + Evergreen + Heatmap & Viral Remix",
+      "All 8 Public Portals (Approvals, Flash Sale, Reviews, Orders, Bio Shop, Calc)",
+      "SKU Low-Stock Alerts, B2B Kanban, Receivables, War-Room TV & 5 seats",
     ],
   },
   {
@@ -471,14 +493,14 @@ const PRICING_TIERS: PricingTier[] = [
     limitSummaryVi: "Không giới hạn Page · 200.000 Credits · Quyền bán lại",
     limitSummaryEn: "Unlimited Pages · 200,000 Credits · Full Reseller Rights",
     featuresVi: [
-      "Toàn bộ 12 phân hệ & 70+ tính năng Pro Growth không giới hạn số kênh",
-      "Cổng Duyệt Khách Hàng đa thương hiệu mang Logo & Domain riêng",
+      "Toàn bộ 12 phân hệ, 75+ tính năng & 8 cổng công khai không giới hạn số kênh",
+      "Cổng Duyệt Bài, Trang Flash Sale & Đánh giá mang Logo & Domain riêng",
       "Admin SaaS CMS cấp gói, duyệt dùng thử, cấp Credits & Affiliate 30%",
       "Đào tạo 1-1 đội ngũ, cài đặt Webhook riêng & hỗ trợ kỹ thuật ưu tiên",
     ],
     featuresEn: [
-      "All 12 functional suites & 70+ tools with unlimited channels & workflows",
-      "Multi-brand Client Approval Portal under your custom Logo & Domain",
+      "All 12 suites, 75+ tools & 8 public portals with unlimited channels & flows",
+      "Multi-brand Client Approvals, Flash Sales & Review portals on your brand",
       "SaaS Admin CMS for licensing, trial approvals, credits & 30% Affiliate",
       "Dedicated onboarding, custom webhooks & priority engineering support",
     ],
@@ -487,33 +509,33 @@ const PRICING_TIERS: PricingTier[] = [
 
 const COMPARISON_ROWS = [
   {
-    featureVi: "Workflow đa nhánh IF/Merge, Retry Log & Credential Vault",
-    featureEn: "Multi-branch IF/Merge Canvas, Retry Log & Credential Vault",
-    competitors: "Phần mềm Automation rời (~1,2tr/tháng)",
-    socialFlow: "Tích hợp sẵn (Drag & Drop X/Y)",
+    featureVi: "Workflow đa nhánh IF/Merge, Lịch Cron GMT+7, Inbound Webhook & Vault",
+    featureEn: "Multi-branch IF/Merge Canvas, Cron GMT+7, Inbound Webhook & Vault",
+    competitors: "Phần mềm Automation rời (~1,4tr/tháng)",
+    socialFlow: "Tích hợp sẵn (Drag & Drop + Cron)",
   },
   {
-    featureVi: "Đăng 6 kênh, Auto-Plug, Evergreen, Giờ Vàng & Cổng Duyệt",
+    featureVi: "Đăng 6 kênh, Auto-Plug, Evergreen, Giờ Vàng & Cổng Duyệt Agency",
     featureEn: "6-Channel Publish, Auto-Plug, Heatmap & Client Approvals",
     competitors: "Công cụ lên lịch đăng đa kênh (~1,5tr/tháng)",
     socialFlow: "Tích hợp sẵn + Link ?approval=",
   },
   {
-    featureVi: "URL/RSS Harvester → 1→6 Content, Voice Việt/Anh & Video AI",
+    featureVi: "URL/RSS Harvester → 1→6 Content, Voice Việt/Anh & Video Studio",
     featureEn: "URL/RSS Harvester → 1→6 Assets, VN/EN Voice & Video Studio",
     competitors: "Công cụ AI viết bài, Voice & Video (~1,8tr/tháng)",
     socialFlow: "1 chạm + Song ngữ tự phát hiện",
   },
   {
-    featureVi: "11 Studio Thiết kế (Carousel, Watermark, Menu, Tem K80)",
-    featureEn: "11 Design & Print Studios (Carousel, Watermark, Menu, K80)",
-    competitors: "Phần mềm thiết kế ảnh & in tem (~800k/tháng)",
-    socialFlow: "11 studio dựng sẵn nội bộ",
+    featureVi: "Kho Ảnh Media nén tự động + 11 Studio Thiết kế, Menu, Tem K80",
+    featureEn: "Smart Media Library + 11 Design, Menu & K80 Print Studios",
+    competitors: "Phần mềm lưu ảnh, thiết kế & in tem (~900k/tháng)",
+    socialFlow: "12 studio dựng sẵn nội bộ",
   },
   {
-    featureVi: "CRM Inbox Ẩn SĐT, VietQR, B2B Công nợ, Mini P&L & 6 Cổng QR",
-    featureEn: "CRM Phone-Mask, VietQR, B2B Receivables, P&L & 6 Public Portals",
-    competitors: "Phần mềm Inbox, quản lý đơn & Bio Link (~2,2tr/th)",
+    featureVi: "Tồn kho SKU, CRM VietQR, Cổng Đánh giá, Flash Sale & 8 Cổng Công khai",
+    featureEn: "SKU Inventory, VietQR CRM, Reviews, Flash Sales & 8 Public Portals",
+    competitors: "Phần mềm Kho, Inbox, Landing Page & Bio (~2,9tr/th)",
     socialFlow: "Đồng bộ 1 dữ liệu + 0đ phí giao dịch",
   },
 ];
@@ -521,26 +543,26 @@ const COMPARISON_ROWS = [
 const HERO_ENGINE_PREVIEWS = [
   {
     id: "flow",
-    labelVi: "1. Flow Canvas",
-    labelEn: "1. Flow Canvas",
-    titleVi: "Kéo thả Node X/Y · Rẽ nhánh IF TRUE/FALSE · Credential Vault",
-    titleEn: "Freeform X/Y Nodes · IF TRUE/FALSE Branches · Credential Vault",
-    metric: "Retry Log + Vault",
+    labelVi: "1. Flow & Cron",
+    labelEn: "1. Flow & Cron",
+    titleVi: "Kéo thả Node X/Y · Lịch Cron GMT+7 · Webhook Đầu Vào · Vault",
+    titleEn: "Freeform X/Y Nodes · GMT+7 Cron · Inbound Webhook · Vault",
+    metric: "Cron + Webhook",
     steps: [
-      { stage: "Trigger", detail: "Bắt bình luận hỏi giá / Webhook SePay / RSS sáng" },
+      { stage: "Trigger", detail: "Chạy tự động theo Lịch Cron GMT+7 hoặc Link /api/webhooks/in/..." },
       { stage: "IF / Merge", detail: "TRUE (có SĐT) → VietQR · FALSE → AI Inbox tư vấn" },
       { stage: "Vault & Log", detail: "Gọi Credential Vault · Ghi lịch sử HTTP + Retry 1 chạm" },
     ],
   },
   {
     id: "publish",
-    labelVi: "2. Publish Hub",
-    labelEn: "2. Publish Hub",
-    titleVi: "6 Kênh + Auto-Plug + Link Duyệt Khách Hàng (?approval=)",
-    titleEn: "6 Channels + Auto-Plug + No-Login Client Portal",
-    metric: "6 kênh + Heatmap",
+    labelVi: "2. Publish & Media",
+    labelEn: "2. Publish & Media",
+    titleVi: "6 Kênh + Kho Media Nén Ảnh + Link Duyệt Khách Hàng (?approval=)",
+    titleEn: "6 Channels + Compressed Media Library + Client Approvals",
+    metric: "6 kênh + Kho Ảnh",
     steps: [
-      { stage: "6 Kênh", detail: "Soạn 1 lần → biến thể chuẩn Facebook, TikTok, IG, Zalo, Shorts" },
+      { stage: "6 Kênh", detail: "Soạn 1 lần, chọn thẳng ảnh đã nén từ Kho Media đăng 6 nền tảng" },
       { stage: "Approval", detail: "Xuất link ?approval= khách xem trước & duyệt không cần login" },
       { stage: "Viral Loop", detail: "Bản đồ nhiệt Giờ Vàng GMT+7 + Tái chế bài Top Viral" },
     ],
@@ -560,15 +582,15 @@ const HERO_ENGINE_PREVIEWS = [
   },
   {
     id: "toolkit",
-    labelVi: "4. CRM & 11 Studio",
-    labelEn: "4. CRM & 11 Tools",
-    titleVi: "CRM VietQR + 11 Studio Thiết Kế/In K80 + 6 Cổng Công Khai",
-    titleEn: "VietQR CRM + 11 Design/Print Studios + 6 Public Portals",
-    metric: "70+ tính năng thật",
+    labelVi: "4. Kho, CRM & 8 Cổng",
+    labelEn: "4. Inventory & 8 Portals",
+    titleVi: "Tồn Kho SKU + CRM VietQR + Cổng Đánh Giá (?review=) & Flash Sale (?promo=)",
+    titleEn: "SKU Stock + VietQR CRM + Reviews (?review=) & Flash Sale (?promo=)",
+    metric: "75+ tính năng thật",
     steps: [
-      { stage: "11 Studio", detail: "Carousel, Watermark, Crop 4 tỷ lệ, Menu, Lookbook, Tem K80" },
-      { stage: "CRM & B2B", detail: "Ẩn SĐT, VietQR động, B2B Kanban, Công nợ, Mini P&L, COGS" },
-      { stage: "6 Portals", detail: "?order=1 · ?track=1 · ?catalog=1 · ?calc=1 · ?quiz=1 · ?approval=" },
+      { stage: "Kho & CRM", detail: "Tồn kho SKU cảnh báo Telegram, Ẩn SĐT, VietQR động, B2B & Mini P&L" },
+      { stage: "Đánh giá", detail: "Link ?review= tặng mã giảm giá: 4–5★ xuất PNG, 1–3★ báo CSKH gấp" },
+      { stage: "8 Portals", detail: "?promo= · ?review= · ?approval= · ?order=1 · ?track=1 · ?catalog=1..." },
     ],
   },
 ] as const;
@@ -576,15 +598,15 @@ const HERO_ENGINE_PREVIEWS = [
 const FAQ_ITEMS = [
   {
     qVi: "SocialFlow có thật sự thay thế được các nhóm phần mềm rời rạc không?",
-    aVi: "Có. SocialFlow tích hợp sẵn 12 phân hệ với hơn 70 tính năng thực chiến trong một giao diện duy nhất: Workflow Canvas X/Y đa nhánh IF/Merge + Credential Vault + Server Retry Log, Publish Hub 6 kênh kèm Cổng Duyệt Khách Hàng (?approval=), Trạm URL/RSS → AI Content Engine 1→6, 11 studio thiết kế/in tem K80 và trọn bộ CRM VietQR + B2B + P&L.",
-    qEn: "Does SocialFlow genuinely unify automation, publishing, AI content, design & CRM?",
-    aEn: "Yes. All 12 suites and 70+ live features run inside one workspace: freeform Workflow Canvas with IF/Merge & Vault, 6-channel Publish Hub with no-login Client Approvals, URL/RSS AI Content Engine, 11 design/print studios, and VietQR CRM + B2B ERP.",
+    aVi: "Có. SocialFlow tích hợp sẵn 12 phân hệ với hơn 75 tính năng thực chiến trong một giao diện duy nhất: Workflow Canvas X/Y đa nhánh + Lịch Cron GMT+7 + Webhook Đầu Vào, Publish Hub 6 kênh + Kho Media tự nén + Cổng Duyệt (?approval=), Trạm URL/RSS → AI Content 1→6, 11 studio thiết kế/in tem K80, Tồn kho SKU, Cổng Đánh giá (?review=), Trang Flash Sale (?promo=) và CRM VietQR + B2B + P&L.",
+    qEn: "Does SocialFlow genuinely unify automation, publishing, AI content, inventory & CRM?",
+    aEn: "Yes. All 12 suites, 75+ live features, and 8 public portals run inside one workspace: Workflow Canvas with GMT+7 Cron & Inbound Webhooks, 6-channel Publish Hub + Media Library, URL/RSS AI Engine, SKU Inventory, Customer Reviews, Flash Sale Builder, and VietQR CRM + B2B ERP.",
   },
   {
-    qVi: "Khách hàng Agency duyệt bài có phải tạo tài khoản hay cài app không?",
-    aVi: "Không cần. Từ Publish Hub bạn chỉ cần bấm 'Tạo Link Duyệt Khách Hàng' để nhận đường dẫn công khai (?approval=...). Khách mở trên điện thoại/máy tính xem trước đúng bố cục từng nền tảng, nhập góp ý hoặc bấm Duyệt ngay lập tức.",
-    qEn: "Do agency clients need an account to review and approve scheduled posts?",
-    aEn: "No. Publish Hub generates a secure no-login ?approval= link where clients preview every channel card and click Approve or Request Changes from any browser.",
+    qVi: "8 Cổng công khai (?promo=, ?review=, ?approval=, ?order=...) hoạt động ra sao?",
+    aVi: "Bạn tạo link ngay trong phần quản trị và gửi qua Zalo/Facebook/in mã QR lên bao bì. Khách hàng, đại lý hoặc sếp mở thẳng trên trình duyệt điện thoại không cần đăng nhập để duyệt bài, chấm 1–5★ nhận voucher, đăng ký ưu đãi Flash Sale đếm ngược hoặc tự đặt đơn VietQR — mọi dữ liệu đổ tự động về CRM và kích hoạt Workflow.",
+    qEn: "How do the 8 no-login public portals work for buyers and agency clients?",
+    aEn: "Generate a link in the dashboard and share it via chat or printed QR codes. Clients and buyers open it in any mobile browser without an account to approve posts, submit photo reviews, claim countdown Flash Sale combos, or place VietQR orders synced straight into CRM.",
   },
   {
     qVi: "Tính năng đọc giọng AI song ngữ Việt–Anh hoạt động thế nào?",
@@ -593,10 +615,10 @@ const FAQ_ITEMS = [
     aEn: "The engine detects Vietnamese and English segments automatically per sentence and synthesizes native cloud voices seamlessly for article narration or video dubbing.",
   },
   {
-    qVi: "Dữ liệu kinh doanh, Credential Vault và danh sách khách hàng có an toàn không?",
-    aVi: "Toàn bộ dữ liệu tài khoản được tách biệt theo chủ sở hữu trên hạ tầng đám mây Firebase, hỗ trợ xác thực 2FA, phân quyền RBAC, bảo vệ URL webhook công khai chống truy cập nội bộ và sao lưu toàn bộ Vault Backup 1 chạm.",
-    qEn: "How are business records and credentials protected?",
-    aEn: "Workspace records are owner-isolated on cloud Firestore with 2FA, RBAC permissions, public-HTTPS webhook validation, and 1-click encrypted Vault backups.",
+    qVi: "Dữ liệu kinh doanh, Credential Vault và Webhook đầu vào có an toàn không?",
+    aVi: "Toàn bộ dữ liệu tài khoản được tách biệt theo chủ sở hữu trên hạ tầng đám mây Firebase, hỗ trợ xác thực 2FA, phân quyền RBAC, xác thực khóa bí mật cho Webhook đầu vào, bảo vệ chống gọi địa chỉ nội bộ, lọc chặt tệp ảnh đánh giá và sao lưu toàn bộ Vault Backup 1 chạm.",
+    qEn: "How are business records, webhooks and credentials protected?",
+    aEn: "Workspace records are owner-isolated on cloud Firestore with 2FA, RBAC permissions, shared-secret Inbound Webhook checks, public-HTTPS validation, strict upload verification, and 1-click Vault backups.",
   },
 ];
 
@@ -663,7 +685,7 @@ export function SaaSLandingView({
     const staffHoursSavedMonthly = calcPages * 14 + calcStaff * 20;
     const laborSavedVnd = staffHoursSavedMonthly * 65_000;
     const adsSavedVnd = Math.round(calcAdsMillion * 1_000_000 * 0.28);
-    const saasReplacedVnd = 6_800_000;
+    const saasReplacedVnd = 8_500_000;
     const totalMonthlySavedVnd = laborSavedVnd + adsSavedVnd + saasReplacedVnd;
     const totalYearlySavedVnd = totalMonthlySavedVnd * 12;
     const proPlanMonthly = 699_000;
@@ -834,8 +856,8 @@ export function SaaSLandingView({
           <nav aria-label="Main navigation" className="hidden md:flex items-center gap-6">
             {[
               { href: "#engines", vi: "3 Lõi Công Nghệ", en: "Core Engines" },
-              { href: "#ecosystem", vi: "70+ Tính năng", en: "70+ Features" },
-              { href: "#portals", vi: "6 Cổng QR", en: "6 Portals" },
+              { href: "#ecosystem", vi: "75+ Tính năng", en: "75+ Features" },
+              { href: "#portals", vi: "8 Cổng QR", en: "8 Portals" },
               { href: "#roi", vi: "So sánh & ROI", en: "Compare & ROI" },
               { href: "#pricing", vi: "Bảng giá", en: "Pricing" },
             ].map((item) => (
@@ -890,21 +912,21 @@ export function SaaSLandingView({
                   />
                   <span>
                     {lang === "vi"
-                      ? "Workflow Canvas Đa Nhánh · Publish Hub & Cổng Duyệt · AI 1→6 + RSS · 11 Studio Thiết Kế · CRM VietQR"
-                      : "Visual Workflow Canvas · Publish Hub & Client Portal · AI Content + RSS · 11 Design Studios · VietQR CRM"}
+                      ? "Workflow Cron & Webhook · Publish Hub & Kho Media · AI 1→6 + Voice · Tồn Kho SKU · 8 Cổng Công Khai"
+                      : "Workflow Cron & Webhooks · Publish & Media Library · AI 1→6 · SKU Stock · 8 Public Portals"}
                   </span>
                 </div>
 
                 <h1 className="text-3xl sm:text-4xl lg:text-[42px] font-bold tracking-tight leading-[1.12] text-white [text-wrap:balance]">
                   {lang === "vi"
-                    ? "Một hệ điều hành duy nhất thay trọn bộ 6 phần mềm Marketing, Tự động hóa & Bán hàng."
-                    : "One unified operating system replacing 6 separate automation, publishing, design & CRM tools."}
+                    ? "Một hệ điều hành duy nhất thay trọn bộ 7 phần mềm Marketing, Tự động hóa, Kho & Bán hàng."
+                    : "One unified operating system replacing 7 separate automation, publishing, inventory & CRM tools."}
                 </h1>
 
                 <p className="text-sm sm:text-[15px] text-slate-300 leading-relaxed max-w-2xl">
                   {lang === "vi"
-                    ? "Hợp nhất 12 phân hệ với hơn 70 tính năng vận hành thật: Kéo thả luồng Workflow Canvas (IF/Merge/Vault), đăng đa kênh Publish Hub + Link duyệt bài khách hàng, bóc tin URL/RSS thành 6 định dạng kèm giọng đọc Việt–Anh, 11 studio thiết kế & in tem K80, đến chốt đơn VietQR, công nợ B2B và sổ lãi P&L."
-                    : "12 functional suites and 70+ live tools in one workspace: freeform Workflow Canvas, 6-channel Publish Hub with no-login client approvals, URL/RSS AI atomization, 11 graphic/print studios, VietQR CRM, B2B ERP & live P&L."}
+                    ? "Hợp nhất 12 phân hệ với hơn 75 tính năng vận hành thật: Kéo thả Workflow Canvas (Cron GMT+7 & Inbound Webhook), đăng 6 kênh + Kho Ảnh Media tự nén, bóc tin URL/RSS thành 6 định dạng kèm giọng đọc Việt–Anh, quản lý tồn kho SKU, chốt đơn VietQR và 8 cổng công khai (?promo=, ?review=, ?approval=...)."
+                    : "12 functional suites, 75+ live tools & 8 public portals in one workspace: Workflow Canvas with GMT+7 Cron & Inbound Webhooks, 6-channel Publish Hub + Media Compressor, URL/RSS AI atomization, SKU Inventory, Reviews, Flash Sales & VietQR CRM."}
                 </p>
               </div>
 
@@ -912,7 +934,7 @@ export function SaaSLandingView({
                 <div className="flex flex-wrap items-center gap-2.5">
                   <button
                     type="button"
-                    onClick={() => onStartFreeTrial("Dùng thử 14 ngày Full 70+ tính năng")}
+                    onClick={() => onStartFreeTrial("Dùng thử 14 ngày Full 75+ tính năng")}
                     className="min-h-[44px] px-5 py-2.5 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-lg inline-flex items-center gap-2 transition-colors whitespace-nowrap"
                   >
                     <span>
@@ -924,7 +946,7 @@ export function SaaSLandingView({
                     href="#ecosystem"
                     className="min-h-[44px] px-4 py-2.5 text-sm font-medium text-slate-200 hover:text-white bg-white/5 hover:bg-white/10 border border-white/15 rounded-lg inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
                   >
-                    <span>{lang === "vi" ? "Xem đủ 12 phân hệ & 70+ tính năng" : "Explore All 70+ Features"}</span>
+                    <span>{lang === "vi" ? "Xem đủ 12 phân hệ & 75+ tính năng" : "Explore All 75+ Features"}</span>
                   </a>
                   {onOpenWiki && (
                     <button
@@ -940,7 +962,7 @@ export function SaaSLandingView({
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-400">
                   <span>Không cần thẻ tín dụng</span>
                   <span aria-hidden="true">·</span>
-                  <span>Tặng 40 Credits dùng thử + 6 Cổng công khai</span>
+                  <span>Tặng 40 Credits dùng thử + 8 Cổng công khai</span>
                   <span aria-hidden="true">·</span>
                   <span>Hỗ trợ cài đặt 1-1 qua Zalo / VietQR</span>
                 </div>
@@ -1007,7 +1029,7 @@ export function SaaSLandingView({
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-4 border-t border-white/10">
             {[
               {
-                num: "70+",
+                num: "75+",
                 labelVi: "Tính năng & Tiện ích thực chiến",
                 labelEn: "Live features & utilities",
               },
@@ -1017,7 +1039,7 @@ export function SaaSLandingView({
                 labelEn: "URL/RSS → 6 assets + Voice AI",
               },
               {
-                num: "6 Cổng",
+                num: "8 Cổng",
                 labelVi: "Link công khai không cần Login",
                 labelEn: "No-login public portals",
               },
@@ -1070,22 +1092,22 @@ export function SaaSLandingView({
                     <Workflow className="w-4 h-4" />
                     <span>01. Visual Workflow Canvas</span>
                   </span>
-                  <span className="font-mono">Drag & Drop X/Y · IF/Merge · Retry · Vault</span>
+                  <span className="font-mono">Drag & Drop X/Y · Cron GMT+7 · Inbound Webhook</span>
                 </div>
                 <h3 className="text-lg sm:text-xl font-bold leading-snug">
-                  Tự kéo thả luồng đa nhánh IF/Switch/Merge, ghi lịch sử Server & lưu tập trung Credential Vault.
+                  Tự kéo thả luồng IF/Switch/Merge, chạy ngầm theo Lịch Cron GMT+7 & mở Link Webhook nhận JSON trực tiếp.
                 </h3>
                 <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                  Phân luồng tức thì: bình luận có SĐT → nhánh TRUE tự ẩn số, tạo đơn VietQR & báo Telegram; bình luận hỏi chung → nhánh FALSE gọi AI tư vấn rồi hội tụ ở nút Merge. Lỗi mạng tự retry 2–3 lần.
+                  Tự động hóa trọn vòng đời: biểu mẫu Flash Sale, chuyển khoản ngân hàng hoặc lịch sáng 07:30 kích hoạt luồng rẽ nhánh TRUE/FALSE, ghi log trên máy chủ, gọi Credential Vault và tự retry khi lỗi mạng.
                 </p>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-white/10">
                 {[
                   { step: "Canvas X/Y", desc: "Kéo thả tự do & Bezier" },
-                  { step: "IF / Merge", desc: "Rẽ nhánh TRUE / FALSE" },
-                  { step: "Retry Log", desc: "Lịch sử HTTP & chạy lại" },
-                  { step: "Cred Vault", desc: "Két Meta, Zalo, Telegram" },
+                  { step: "Cron GMT+7", desc: "Chạy ngầm theo giờ/phút" },
+                  { step: "Inbound URL", desc: "Nhận JSON & xác thực Secret" },
+                  { step: "Retry & Vault", desc: "Lịch sử HTTP & Két khóa" },
                 ].map((node) => (
                   <div key={node.step} className="p-2.5 rounded-lg bg-white/5 border border-white/10">
                     <div className="text-[11px] font-mono font-semibold text-blue-400">{node.step}</div>
@@ -1126,10 +1148,10 @@ export function SaaSLandingView({
               <div className="md:col-span-5 space-y-1.5">
                 <div className="text-xs font-semibold text-emerald-700 inline-flex items-center gap-1.5">
                   <Share2 className="w-4 h-4" />
-                  <span>03. Publish Hub · Cổng Duyệt Agency · Giờ Vàng & Tái Chế Viral</span>
+                  <span>03. Publish Hub · Kho Media Nén Ảnh · Cổng Duyệt Agency</span>
                 </div>
                 <h3 className="text-base sm:text-lg font-bold text-slate-950 leading-snug">
-                  Đăng 6 kênh, thả link bình luận đầu tiên, gửi khách duyệt không cần đăng nhập & tái chế bài thắng lớn.
+                  Chọn thẳng ảnh đã nén từ Kho Media, đăng 6 kênh, thả link bình luận 1 & gửi khách duyệt không cần đăng nhập.
                 </h3>
               </div>
               <div className="md:col-span-7 grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
@@ -1166,15 +1188,15 @@ export function SaaSLandingView({
         </div>
       </section>
 
-      {/* 4. COMPLETE 12-GROUP / 70+ FEATURES ECOSYSTEM & UTILITIES DIRECTORY */}
+      {/* 4. COMPLETE 12-GROUP / 75+ FEATURES ECOSYSTEM & UTILITIES DIRECTORY */}
       <section id="ecosystem" className="py-7 sm:py-10 bg-white border-b border-slate-200">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-4">
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3">
             <div className="space-y-1">
               <div className="text-xs font-semibold text-blue-700">
                 {lang === "vi"
-                  ? "Bản đồ đầy đủ 12 phân hệ & 70+ tính năng vận hành thật"
-                  : "Complete 12-Suite Directory · 70+ Live Features"}
+                  ? "Bản đồ đầy đủ 12 phân hệ & 75+ tính năng vận hành thật"
+                  : "Complete 12-Suite Directory · 75+ Live Features"}
               </div>
               <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-950">
                 {lang === "vi"
@@ -1187,11 +1209,11 @@ export function SaaSLandingView({
             <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg self-start">
               {[
                 { id: "all", vi: "Tất cả (12)", en: "All (12)" },
-                { id: "automation", vi: "Luồng & 24/7", en: "Flows & Ops" },
+                { id: "automation", vi: "Luồng & Cron", en: "Flows & Cron" },
                 { id: "publish", vi: "Publish & Duyệt", en: "Publish" },
                 { id: "ai", vi: "AI, RSS & Voice", en: "AI & Voice" },
-                { id: "design", vi: "11 Studio Ảnh/In", en: "11 Studios" },
-                { id: "crm", vi: "CRM & B2B", en: "CRM & B2B" },
+                { id: "design", vi: "12 Studio & Media", en: "12 Studios" },
+                { id: "crm", vi: "Kho, CRM & B2B", en: "Stock & CRM" },
                 { id: "finance", vi: "Tài chính & Admin", en: "Finance" },
               ].map((tab) => {
                 const active = moduleFilter === tab.id;
@@ -1249,37 +1271,44 @@ export function SaaSLandingView({
         </div>
       </section>
 
-      {/* 5. COMPACT 6 PUBLIC PORTALS STRIP (Built-in Shareable Client & Buyer Mini-Apps) */}
+      {/* 5. COMPACT 8 PUBLIC PORTALS STRIP (4x2 Balanced Grid — Clickable Live Demos) */}
       <section id="portals" className="py-6 sm:py-8 bg-[#0D1320] text-white border-b border-white/10">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
             <div>
               <div className="text-xs font-semibold text-amber-400">
-                6 Cổng Công Khai Tích Hợp Sẵn (Không cần đăng nhập)
+                8 Cổng Công Khai Tích Hợp Sẵn (Không cần đăng nhập)
               </div>
               <h2 className="text-lg sm:text-xl font-bold tracking-tight">
-                Gửi thẳng link cho Khách hàng, Đại lý B2B & Sếp — thay thế trang Bio Link, Form đặt hàng & Công cụ duyệt bài rời
+                Gửi thẳng link cho Khách hàng, Đại lý B2B & Sếp — bấm trực tiếp từng cổng bên dưới để xem thử ngay
               </h2>
             </div>
-            <span className="text-xs text-slate-400 font-mono">Zero extra hosting cost</span>
+            <span className="text-xs text-slate-400 font-mono whitespace-nowrap">8 live shareable URLs</span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
             {PUBLIC_PORTALS.map((portal) => (
-              <div
+              <a
                 key={portal.param}
-                className="p-3.5 rounded-xl bg-white/[0.04] border border-white/10 flex flex-col justify-between gap-1.5"
+                href={portal.demoHref}
+                className="group p-3.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 hover:border-blue-400/50 flex flex-col justify-between gap-2 transition-colors"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-white">
-                    {lang === "vi" ? portal.nameVi : portal.nameEn}
-                  </span>
-                  <span className="font-mono text-[11px] text-blue-400">{portal.param}</span>
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-white group-hover:text-amber-300 transition-colors">
+                      {lang === "vi" ? portal.nameVi : portal.nameEn}
+                    </span>
+                    <span className="font-mono text-[11px] text-blue-400 shrink-0">{portal.param}</span>
+                  </div>
+                  <p className="text-xs text-slate-300 leading-snug">
+                    {lang === "vi" ? portal.descVi : portal.descEn}
+                  </p>
                 </div>
-                <p className="text-xs text-slate-300 leading-snug">
-                  {lang === "vi" ? portal.descVi : portal.descEn}
-                </p>
-              </div>
+                <div className="text-[11px] font-semibold text-blue-400 group-hover:text-blue-300 inline-flex items-center gap-1 pt-1">
+                  <span>{lang === "vi" ? "Mở xem thử" : "Open live preview"}</span>
+                  <ArrowRight className="w-3 h-3 transition-transform group-hover:translate-x-0.5" />
+                </div>
+              </a>
             ))}
           </div>
         </div>
@@ -1296,8 +1325,8 @@ export function SaaSLandingView({
               </div>
               <h2 className="text-lg sm:text-xl font-bold text-slate-950">
                 {lang === "vi"
-                  ? "Thay thế 7,5 triệu/tháng phần mềm rời rạc bằng 1 nền tảng duy nhất"
-                  : "Replace $300+/mo of disconnected SaaS subscriptions with 1 platform"}
+                  ? "Thay thế 8,5 triệu/tháng phần mềm rời rạc bằng 1 nền tảng duy nhất"
+                  : "Replace $350+/mo of disconnected SaaS subscriptions with 1 platform"}
               </h2>
             </div>
 
@@ -1327,7 +1356,7 @@ export function SaaSLandingView({
             <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="text-slate-600">
                 Tổng chi phí mua rời trung bình:{" "}
-                <strong className="font-mono text-slate-900">~7.500.000đ/tháng</strong>
+                <strong className="font-mono text-slate-900">~8.500.000đ/tháng</strong>
               </span>
               <span className="font-semibold text-blue-700 font-mono">
                 SocialFlow Pro: chỉ 559.000đ/tháng (khi trả năm)
@@ -1579,10 +1608,10 @@ export function SaaSLandingView({
                   <td className="py-2 pl-3 font-mono tabular-nums font-semibold">120 video · 100 voice</td>
                 </tr>
                 <tr>
-                  <td className="py-2 pr-3 font-medium text-slate-900">Workflow Canvas, 6 Cổng & Watermark</td>
+                  <td className="py-2 pr-3 font-medium text-slate-900">Workflow Cron, 8 Cổng & Watermark</td>
                   <td className="py-2 px-3 text-amber-700">Demo + Watermark</td>
                   <td className="py-2 px-3 text-emerald-700">Sạch không Watermark</td>
-                  <td className="py-2 px-3 text-emerald-700 font-semibold">Full Flow Canvas + 6 Cổng + White-Label</td>
+                  <td className="py-2 px-3 text-emerald-700 font-semibold">Full Cron & Webhook + 8 Cổng + White-Label</td>
                   <td className="py-2 pl-3 text-emerald-700 font-semibold">Full + SaaS CMS + Bán lại</td>
                 </tr>
               </tbody>
@@ -1600,7 +1629,7 @@ export function SaaSLandingView({
               Case Study triển khai thực tế · ROAR COFFEE®
             </div>
             <blockquote className="text-sm sm:text-[15px] font-semibold text-slate-950 leading-relaxed">
-              “Trước đây đội ngũ mất hơn 3 tiếng mỗi ngày để đăng bài 5 Fanpage, làm bảng giá sỉ, in tem lô rang và chốt đơn rời rạc. Từ khi chuyển trọn bộ lên SocialFlow, lịch Publish Hub, luồng tự động chốt VietQR, 6 cổng QR khách tự đặt và báo cáo CEO đều chạy mượt chỉ trong 1 chạm.”
+              “Trước đây đội ngũ mất hơn 3 tiếng mỗi ngày để đăng bài 5 Fanpage, kiểm tồn kho, in tem lô rang, tạo trang ưu đãi và chốt đơn rời rạc. Từ khi chuyển trọn bộ lên SocialFlow, lịch Publish Hub, luồng Cron tự động, 8 cổng công khai cho khách tự đặt/đánh giá và báo cáo CEO đều chạy mượt chỉ trong 1 chạm.”
             </blockquote>
             <div className="flex items-center gap-3 pt-1">
               <img
@@ -1621,10 +1650,10 @@ export function SaaSLandingView({
               </div>
               <div className="p-2.5 rounded-lg bg-slate-50">
                 <div className="text-base font-bold font-mono tabular-nums text-blue-700">100%</div>
-                <div className="text-[11px] text-slate-500">Đơn VietQR & lô</div>
+                <div className="text-[11px] text-slate-500">Đơn VietQR & SKU</div>
               </div>
               <div className="p-2.5 rounded-lg bg-slate-50">
-                <div className="text-base font-bold font-mono tabular-nums text-amber-700">6 Tool</div>
+                <div className="text-base font-bold font-mono tabular-nums text-amber-700">7 Tool</div>
                 <div className="text-[11px] text-slate-500">Gộp về 1 App</div>
               </div>
             </div>
@@ -1676,7 +1705,7 @@ export function SaaSLandingView({
               Chương trình Đối tác Agency & White-Label
             </div>
             <h2 className="text-xl sm:text-3xl font-bold tracking-tight leading-snug [text-wrap:balance]">
-              Nhận hoa hồng 25–30% trọn đời hoặc triển khai trọn bộ 12 phân hệ & 70+ tính năng dưới thương hiệu riêng.
+              Nhận hoa hồng 25–30% trọn đời hoặc triển khai trọn bộ 12 phân hệ, 75+ tính năng & 8 cổng công khai dưới thương hiệu riêng.
             </h2>
             <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
               Dành cho Agency Marketing, công ty phần mềm, chuyên gia setup F&B/Bán lẻ và cộng tác viên triển khai hệ thống tự động hóa cho doanh nghiệp.

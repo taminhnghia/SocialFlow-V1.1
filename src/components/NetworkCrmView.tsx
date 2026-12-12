@@ -105,6 +105,15 @@ const VCardBusinessCardTab = lazy(() =>
 const VouchersLoyaltyTab = lazy(() =>
   import("./VouchersLoyaltyTab").then((m) => ({ default: m.VouchersLoyaltyTab })),
 );
+const SkuInventoryTab = lazy(() =>
+  import("./SkuInventoryTab").then((m) => ({ default: m.SkuInventoryTab })),
+);
+const CustomerReviewsTab = lazy(() =>
+  import("./CustomerReviewsTab").then((m) => ({ default: m.CustomerReviewsTab })),
+);
+const PromoBuilderTab = lazy(() =>
+  import("./PromoBuilderTab").then((m) => ({ default: m.PromoBuilderTab })),
+);
 
 interface NetworkCrmViewProps {
   lang: Language;
@@ -118,12 +127,17 @@ interface NetworkCrmViewProps {
   onImportContacts: (newContacts: ContactLead[]) => void;
   onUpdateContact: (id: string, patch: Partial<ContactLead>) => void;
   onOpenSelfOrderPortal?: (params?: { refCode?: string; sku?: string }) => void;
+  onOpenReviewPortal?: (token: string) => void;
+  onOpenPromoPortal?: (slug: string) => void;
 }
 
 const VALID_CRM_TABS = [
   "crm",
   "daily-tasks",
   "orders",
+  "sku-inventory",
+  "customer-reviews",
+  "promo-builder",
   "bio-minishop",
   "lucky-wheel",
   "sales-playbook",
@@ -211,6 +225,8 @@ export function NetworkCrmView({
   onImportContacts,
   onUpdateContact,
   onOpenSelfOrderPortal,
+  onOpenReviewPortal,
+  onOpenPromoPortal,
 }: NetworkCrmViewProps) {
   const t = TRANSLATIONS[lang].networkCrm;
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -831,6 +847,21 @@ export function NetworkCrmView({
             id: "orders",
             groupId: "sales",
             label: lang === "vi" ? "Đơn & VietQR" : "Orders & VietQR",
+          },
+          {
+            id: "promo-builder",
+            groupId: "sales",
+            label: lang === "vi" ? "Trang Flash Sale (?promo=)" : "Flash Sale Builder",
+          },
+          {
+            id: "customer-reviews",
+            groupId: "customers",
+            label: lang === "vi" ? "Đánh Giá Khách (?review=)" : "Customer Reviews",
+          },
+          {
+            id: "sku-inventory",
+            groupId: "finance",
+            label: lang === "vi" ? "Tồn Kho SKU & Cảnh Báo" : "SKU Inventory",
           },
           {
             id: "bio-minishop",
@@ -2250,6 +2281,29 @@ export function NetworkCrmView({
 
       {/* TAB: SaaS Software Affiliate Portal (25-30% Commission & VietQR Payout) */}
       {activeTab === "saas-affiliate" && <SaasAffiliatePortalTab lang={lang} />}
+
+      {/* TAB: SKU Inventory & Low-Stock Alerts */}
+      {activeTab === "sku-inventory" && <SkuInventoryTab lang={lang} />}
+
+      {/* TAB: Customer Review Collector (?review=) */}
+      {activeTab === "customer-reviews" && (
+        <CustomerReviewsTab
+          lang={lang}
+          defaultBrandName={fanpages[0]?.name || "ROAR COFFEE®"}
+          onOpenPortalPreview={onOpenReviewPortal}
+        />
+      )}
+
+      {/* TAB: Mini Flash Sale / Promo Landing Page Builder (?promo=) */}
+      {activeTab === "promo-builder" && (
+        <PromoBuilderTab
+          lang={lang}
+          ownerId={ownerId}
+          defaultBrandName={fanpages[0]?.name || "ROAR COFFEE®"}
+          onImportContacts={onImportContacts}
+          onOpenPromoPreview={onOpenPromoPortal}
+        />
+      )}
       </Suspense>
     </div>
   );

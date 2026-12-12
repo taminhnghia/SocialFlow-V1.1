@@ -95,6 +95,9 @@ const WarrantyThermalLabelTab = lazy(() =>
 const WholesaleLookbookTab = lazy(() =>
   import("./WholesaleLookbookTab").then((m) => ({ default: m.WholesaleLookbookTab })),
 );
+const MediaAssetLibraryTab = lazy(() =>
+  import("./MediaAssetLibraryTab").then((m) => ({ default: m.MediaAssetLibraryTab })),
+);
 
 interface AiStudioViewProps {
   lang: Language;
@@ -180,6 +183,7 @@ export function AiStudioView({
     "series",
     "brand-card",
     "teleprompter",
+    "media-library",
   ] as const;
   const [activeTab, setActiveTab] = useState<(typeof validTabs)[number]>(() =>
     initialTab && (validTabs as readonly string[]).includes(initialTab)
@@ -799,6 +803,12 @@ export function AiStudioView({
             icon: Film,
           },
           {
+            id: "media-library",
+            groupId: "design",
+            label: lang === "vi" ? "Kho Ảnh & Media Tập Trung" : "Media Asset Library",
+            icon: ImageIcon,
+          },
+          {
             id: "carousel-studio",
             groupId: "design",
             label: lang === "vi" ? "Ảnh Carousel Nhiều Trang" : "Carousel Studio",
@@ -923,7 +933,8 @@ export function AiStudioView({
           activeTab === "event-frame" ||
           activeTab === "policy-guard" ||
           activeTab === "brand-card" ||
-          activeTab === "teleprompter";
+          activeTab === "teleprompter" ||
+          activeTab === "media-library";
         const showForm = !isStandaloneStudio || campaignBriefOpen;
         return (
           <div className="space-y-2.5">
@@ -1683,6 +1694,9 @@ export function AiStudioView({
           onSchedulePost={onSchedulePost}
         />
       )}
+
+      {/* Tab 22: Centralized Media Asset Library & Smart Compressor */}
+      {activeTab === "media-library" && <MediaAssetLibraryTab lang={lang} />}
       </Suspense>
     </div>
   );

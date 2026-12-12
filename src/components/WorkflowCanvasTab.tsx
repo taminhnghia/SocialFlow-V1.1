@@ -105,6 +105,38 @@ interface VaultCredential {
   updatedAt: string;
 }
 
+interface ServerCronJob {
+  id: string;
+  workflowId: string;
+  workflowName: string;
+  scheduleType: "daily" | "interval_min";
+  timeHHMM: string;
+  intervalMinutes: number;
+  enabled: boolean;
+  webhookUrl?: string;
+  payloadNote: string;
+  runCount: number;
+  lastRunAt: string | null;
+}
+
+interface InboundHookEndpoint {
+  hookId: string;
+  workflowId: string;
+  workflowName: string;
+  hasSecret?: boolean;
+  secretToken?: string;
+  forwardUrl?: string;
+  active: boolean;
+  hitCount: number;
+  lastReceivedAt: string | null;
+  recentPayloads: Array<{
+    id: string;
+    receivedAt: string;
+    source: string;
+    payload: Record<string, unknown>;
+  }>;
+}
+
 interface WorkflowCanvasTabProps {
   lang: Language;
   fanpages: FanpageAccount[];
@@ -460,7 +492,7 @@ export function WorkflowCanvasTab({
   fanpages,
   onSchedulePost,
 }: WorkflowCanvasTabProps) {
-  const [subView, setSubView] = useState<"canvas" | "history" | "vault">("canvas");
+  const [subView, setSubView] = useState<"canvas" | "crons" | "inbound" | "history" | "vault">("canvas");
 
   const [workflows, setWorkflows] = useState<WorkflowBlueprint[]>(() => {
     try {
@@ -569,8 +601,43 @@ export function WorkflowCanvasTab({
     }
   };
 
+  // Server Cron & Inbound Webhook state
+  const [serverCrons, setServerCrons] = useState<ServerCronJob[]>([]);
+  const [cronScheduleType, setCronScheduleType] = useState<"daily" | "interval_min">("daily");
+  const [cronTime, setCronTime] = useState("08:00");
+  const [cronIntervalMin, setCronIntervalMin] = useState(60);
+  const [cronWebhookUrl, setCronWebhookUrl] = useState("");
+  const [cronNote, setCronNote] = useState("Tự động chạy luồng & báo cáo kết quả");
+  const [runningCronId, setRunningCronId] = useState<string | null>(null);
+
+  const [inboundHooks, setInboundHooks] = useState<InboundHookEndpoint[]>([]);
+  const [newHookId, setNewHookId] = useState("");
+  const [newHookSecret, setNewHookSecret] = useState("");
+  const [newHookForward, setNewHookForward] = useState("");
+  const [testingHookId, setTestingHookId] = useState<string | null>(null);
+
+  const refreshServerCronsAndHooks = async () => {
+    try {
+      const [cRes, hRes] = await Promise.all([
+        fetch("/api/workflows/crons"),
+        fetch("/api/workflows/hooks"),
+      ]);
+      if (cRes.ok) {
+        const cData = (await cRes.json()) as { crons?: ServerCronJob[] };
+        if (Array.isArray(cData.crons)) setServerCrons(cData.crons);
+      }
+      if (hRes.ok) {
+        const hData = (await hRes.json()) as { hooks?: InboundHookEndpoint[] };
+        if (Array.isArray(hData.hooks)) setInboundHooks(hData.hooks);
+      }
+    } catch {
+      // ignore offline
+    }
+  };
+
   useEffect(() => {
     void refreshServerHistory();
+    void refreshServerCronsAndHooks();
   }, [subView]);
 
   const activeWorkflow = useMemo(
@@ -1052,6 +1119,30 @@ export function WorkflowCanvasTab({
             </button>
             <button
               type="button"
+              onClick={() => setSubView("crons")}
+              className={`min-h-[34px] px-3 text-xs font-semibold rounded-md inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                subView === "crons"
+                  ? "bg-white dark:bg-slate-900 text-slate-950 dark:text-white shadow-sm"
+                  : "text-slate-600 dark:text-slate-300"
+              }`}
+            >
+              <Clock className="w-3.5 h-3.5" />
+              <span>Lịch Cron ({serverCrons.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubView("inbound")}
+              className={`min-h-[34px] px-3 text-xs font-semibold rounded-md inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                subView === "inbound"
+                  ? "bg-white dark:bg-slate-900 text-slate-950 dark:text-white shadow-sm"
+                  : "text-slate-600 dark:text-slate-300"
+              }`}
+            >
+              <Webhook className="w-3.5 h-3.5" />
+              <span>Webhook Đầu Vào ({inboundHooks.length})</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setSubView("history")}
               className={`min-h-[34px] px-3 text-xs font-semibold rounded-md inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
                 subView === "history"
@@ -1060,7 +1151,7 @@ export function WorkflowCanvasTab({
               }`}
             >
               <History className="w-3.5 h-3.5" />
-              <span>Lịch sử & Retry ({history.length})</span>
+              <span>Lịch sử ({history.length})</span>
             </button>
             <button
               type="button"
@@ -1072,7 +1163,7 @@ export function WorkflowCanvasTab({
               }`}
             >
               <KeyRound className="w-3.5 h-3.5" />
-              <span>Credential Vault ({credentials.length})</span>
+              <span>Vault ({credentials.length})</span>
             </button>
           </div>
 
@@ -1933,6 +2024,413 @@ export function WorkflowCanvasTab({
                 );
               })}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* SUBVIEW 4: SERVER SCHEDULED CRON JOBS (GMT+7 & INTERVALS) */}
+      {subView === "crons" && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setNotice(null);
+              const resp = await fetch("/api/workflows/crons", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  workflowId: activeWorkflow.id,
+                  workflowName: activeWorkflow.name,
+                  scheduleType: cronScheduleType,
+                  timeHHMM: cronTime,
+                  intervalMinutes: cronIntervalMin,
+                  webhookUrl: cronWebhookUrl.trim() || undefined,
+                  payloadNote: cronNote.trim(),
+                  enabled: true,
+                }),
+              });
+              const data = (await resp.json()) as { ok?: boolean; cron?: ServerCronJob; error?: string };
+              if (!resp.ok || !data.cron) {
+                setNotice(data.error || "Không tạo được lịch Cron.");
+                return;
+              }
+              setServerCrons((prev) => [data.cron!, ...prev.filter((c) => c.id !== data.cron!.id)]);
+              setCronWebhookUrl("");
+              setNotice("Đã lưu lịch chạy tự động trên máy chủ (GMT+7).");
+            }}
+            className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3 text-xs"
+          >
+            <div>
+              <div className="text-sm font-bold text-slate-950 dark:text-white">
+                Tạo Lịch Cron Tự Động Cho Luồng Đang Chọn
+              </div>
+              <div className="text-[11px] text-slate-500 mt-0.5">
+                Máy chủ tự động quét và chạy luồng theo giờ Việt Nam (GMT+7) ngay cả khi tắt trình duyệt.
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <label className="space-y-1">
+                <span className="font-semibold text-slate-700 dark:text-slate-300">Kiểu lịch chạy</span>
+                <select
+                  value={cronScheduleType}
+                  onChange={(e) => setCronScheduleType(e.target.value as "daily" | "interval_min")}
+                  className="w-full min-h-[38px] px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                >
+                  <option value="daily">Hàng ngày đúng giờ (GMT+7)</option>
+                  <option value="interval_min">Lặp theo chu kỳ phút</option>
+                </select>
+              </label>
+
+              {cronScheduleType === "daily" ? (
+                <label className="space-y-1">
+                  <span className="font-semibold text-slate-700 dark:text-slate-300">Giờ chạy (HH:MM)</span>
+                  <input
+                    type="time"
+                    value={cronTime}
+                    onChange={(e) => setCronTime(e.target.value)}
+                    className="w-full min-h-[38px] px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono"
+                  />
+                </label>
+              ) : (
+                <label className="space-y-1">
+                  <span className="font-semibold text-slate-700 dark:text-slate-300">Mỗi bao nhiêu phút</span>
+                  <input
+                    type="number"
+                    min={5}
+                    max={1440}
+                    value={cronIntervalMin}
+                    onChange={(e) => setCronIntervalMin(Number(e.target.value))}
+                    className="w-full min-h-[38px] px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono"
+                  />
+                </label>
+              )}
+            </div>
+
+            <label className="block space-y-1">
+              <span className="font-semibold text-slate-700 dark:text-slate-300">
+                Ghi chú tác vụ chạy định kỳ
+              </span>
+              <input
+                type="text"
+                value={cronNote}
+                onChange={(e) => setCronNote(e.target.value)}
+                className="w-full min-h-[38px] px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+              />
+            </label>
+
+            <label className="block space-y-1">
+              <span className="font-semibold text-slate-700 dark:text-slate-300">
+                HTTPS Webhook nhận kết quả (tùy chọn)
+              </span>
+              <input
+                type="url"
+                value={cronWebhookUrl}
+                onChange={(e) => setCronWebhookUrl(e.target.value)}
+                placeholder="https://..."
+                className="w-full min-h-[38px] px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono"
+              />
+            </label>
+
+            <button
+              type="submit"
+              className="w-full min-h-[40px] px-4 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg"
+            >
+              Lưu & Bật Lịch Cron Máy Chủ
+            </button>
+          </form>
+
+          <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="text-sm font-bold text-slate-950 dark:text-white">
+                Lịch Cron Đang Hoạt Động Trên Máy Chủ ({serverCrons.length})
+              </div>
+              <button
+                type="button"
+                onClick={() => void refreshServerCronsAndHooks()}
+                className="text-xs font-semibold text-blue-600 hover:underline inline-flex items-center gap-1"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Làm mới</span>
+              </button>
+            </div>
+
+            <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+              {serverCrons.map((job) => (
+                <div key={job.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="font-bold text-slate-900 dark:text-white truncate">
+                      {job.workflowName}
+                    </div>
+                    <div className="text-[11px] text-slate-500 font-mono">
+                      {job.scheduleType === "daily"
+                        ? `Hàng ngày ${job.timeHHMM} GMT+7`
+                        : `Mỗi ${job.intervalMinutes} phút`}{" "}
+                      · Đã chạy {job.runCount} lần · {job.payloadNote}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={runningCronId === job.id}
+                      onClick={async () => {
+                        setRunningCronId(job.id);
+                        try {
+                          const resp = await fetch(`/api/workflows/crons/${encodeURIComponent(job.id)}/run-now`, {
+                            method: "POST",
+                          });
+                          const data = (await resp.json()) as { cron?: ServerCronJob; record?: ExecutionHistoryRecord };
+                          if (data.cron) {
+                            setServerCrons((prev) => prev.map((c) => (c.id === job.id ? data.cron! : c)));
+                          }
+                          if (data.record) {
+                            setHistory((prev) => [data.record!, ...prev].slice(0, 60));
+                          }
+                          setNotice(`Đã kích hoạt chạy ngay lịch Cron "${job.id}" và ghi nhận vào Lịch sử.`);
+                        } finally {
+                          setRunningCronId(null);
+                        }
+                      }}
+                      className="min-h-[32px] px-2.5 text-[11px] font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg inline-flex items-center gap-1"
+                    >
+                      <Play className="w-3 h-3" />
+                      <span>{runningCronId === job.id ? "Đang chạy..." : "Chạy ngay"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const resp = await fetch("/api/workflows/crons", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({ ...job, enabled: !job.enabled }),
+                        });
+                        if (resp.ok) {
+                          setServerCrons((prev) =>
+                            prev.map((c) => (c.id === job.id ? { ...c, enabled: !c.enabled } : c)),
+                          );
+                        }
+                      }}
+                      className={`min-h-[32px] px-2.5 text-[11px] font-semibold rounded-lg ${
+                        job.enabled
+                          ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                          : "bg-slate-100 text-slate-600"
+                      }`}
+                    >
+                      {job.enabled ? "Đang bật" : "Tạm tắt"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const resp = await fetch(`/api/workflows/crons/${encodeURIComponent(job.id)}`, {
+                          method: "DELETE",
+                        });
+                        if (resp.ok) {
+                          setServerCrons((prev) => prev.filter((c) => c.id !== job.id));
+                        }
+                      }}
+                      className="min-h-[32px] px-2 text-slate-400 hover:text-red-600 rounded-lg"
+                      title="Xóa lịch"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SUBVIEW 5: PUBLIC INBOUND WEBHOOK RECEIVER (/api/webhooks/in/:hookId) */}
+      {subView === "inbound" && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setNotice(null);
+              const resp = await fetch("/api/workflows/hooks", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  hookId: newHookId.trim() || undefined,
+                  workflowId: activeWorkflow.id,
+                  workflowName: activeWorkflow.name,
+                  secretToken: newHookSecret.trim() || undefined,
+                  forwardUrl: newHookForward.trim() || undefined,
+                  active: true,
+                }),
+              });
+              const data = (await resp.json()) as {
+                ok?: boolean;
+                hook?: InboundHookEndpoint;
+                error?: string;
+              };
+              if (!resp.ok || !data.hook) {
+                setNotice(data.error || "Không tạo được Endpoint Webhook.");
+                return;
+              }
+              setInboundHooks((prev) => [
+                data.hook!,
+                ...prev.filter((h) => h.hookId !== data.hook!.hookId),
+              ]);
+              setNewHookId("");
+              setNewHookSecret("");
+              setNewHookForward("");
+              setNotice(`Đã cấp đường dẫn nhận Webhook công khai: /api/webhooks/in/${data.hook.hookId}`);
+            }}
+            className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3 text-xs"
+          >
+            <div>
+              <div className="text-sm font-bold text-slate-950 dark:text-white">
+                Cấp Đường Link Webhook Đầu Vào Riêng
+              </div>
+              <div className="text-[11px] text-slate-500 mt-0.5">
+                Gắn link này vào Form Website, Trang Flash Sale (?promo=), Sàn TMĐT hoặc biến động số dư để tự kích hoạt luồng.
+              </div>
+            </div>
+
+            <label className="block space-y-1">
+              <span className="font-semibold text-slate-700 dark:text-slate-300">
+                Mã định danh Endpoint (để trống để tự sinh)
+              </span>
+              <input
+                type="text"
+                value={newHookId}
+                onChange={(e) => setNewHookId(e.target.value)}
+                placeholder="VD: wh-don-hang-web"
+                className="w-full min-h-[38px] px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono"
+              />
+            </label>
+
+            <label className="block space-y-1">
+              <span className="font-semibold text-slate-700 dark:text-slate-300">
+                Khóa bí mật x-webhook-secret (tùy chọn)
+              </span>
+              <input
+                type="text"
+                value={newHookSecret}
+                onChange={(e) => setNewHookSecret(e.target.value)}
+                placeholder="Để trống nếu nhận công khai từ Form"
+                className="w-full min-h-[38px] px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono"
+              />
+            </label>
+
+            <label className="block space-y-1">
+              <span className="font-semibold text-slate-700 dark:text-slate-300">
+                Chuyển tiếp tới URL HTTPS khác (tùy chọn)
+              </span>
+              <input
+                type="url"
+                value={newHookForward}
+                onChange={(e) => setNewHookForward(e.target.value)}
+                placeholder="https://..."
+                className="w-full min-h-[38px] px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono"
+              />
+            </label>
+
+            <button
+              type="submit"
+              className="w-full min-h-[40px] px-4 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg"
+            >
+              Tạo Endpoint Webhook Đầu Vào
+            </button>
+          </form>
+
+          <div className="lg:col-span-7 space-y-3">
+            {inboundHooks.map((hook) => {
+              const endpointUrl =
+                typeof window !== "undefined"
+                  ? `${window.location.origin}/api/webhooks/in/${hook.hookId}`
+                  : `/api/webhooks/in/${hook.hookId}`;
+              return (
+                <div
+                  key={hook.hookId}
+                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3 text-xs"
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                      <div className="font-bold text-slate-950 dark:text-white">{hook.workflowName}</div>
+                      <div className="text-[11px] font-mono text-slate-500">
+                        ID: {hook.hookId} · Đã nhận {hook.hitCount} sự kiện
+                        {hook.hasSecret ? " · Có khóa x-webhook-secret" : " · Nhận JSON trực tiếp"}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(endpointUrl);
+                          setNotice(`Đã sao chép URL Webhook: ${endpointUrl}`);
+                        }}
+                        className="min-h-[32px] px-2.5 text-[11px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg inline-flex items-center gap-1"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Chép URL</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={testingHookId === hook.hookId}
+                        onClick={async () => {
+                          setTestingHookId(hook.hookId);
+                          try {
+                            const resp = await fetch(`/api/webhooks/in/${encodeURIComponent(hook.hookId)}`, {
+                              method: "POST",
+                              headers: {
+                                "Content-Type": "application/json",
+                                "x-webhook-source": "Workflow Canvas Live Test",
+                              },
+                              body: JSON.stringify({
+                                event: "new_order_test",
+                                customerName: "Khách Test Webhook",
+                                phone: "0912345678",
+                                amountVnd: 540000,
+                              }),
+                            });
+                            if (resp.ok) {
+                              await refreshServerCronsAndHooks();
+                              await refreshServerHistory();
+                              setNotice(`Bắn thử Inbound Webhook "${hook.hookId}" thành công! Payload đã hiện ngay bên dưới.`);
+                            } else {
+                              const errData = (await resp.json()) as { error?: string };
+                              setNotice(errData.error || "Test Webhook trả lỗi (kiểm tra secret nếu có).");
+                            }
+                          } finally {
+                            setTestingHookId(null);
+                          }
+                        }}
+                        className="min-h-[32px] px-2.5 text-[11px] font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg inline-flex items-center gap-1"
+                      >
+                        <Send className="w-3 h-3" />
+                        <span>{testingHookId === hook.hookId ? "Đang bắn..." : "Test bắn JSON"}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="p-2.5 rounded-lg bg-slate-950 text-emerald-300 font-mono text-[11px] break-all">
+                    POST {endpointUrl}
+                  </div>
+
+                  {hook.recentPayloads.length > 0 && (
+                    <div className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+                      <div className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                        Dữ liệu JSON mới nhận gần nhất:
+                      </div>
+                      {hook.recentPayloads.slice(0, 3).map((hit) => (
+                        <div
+                          key={hit.id}
+                          className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700 font-mono text-[11px] text-slate-700 dark:text-slate-200 overflow-x-auto"
+                        >
+                          <div className="text-[10px] text-slate-500 mb-1">
+                            {hit.source} · {new Date(hit.receivedAt).toLocaleString("vi-VN")}
+                          </div>
+                          {JSON.stringify(hit.payload)}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
