@@ -24,17 +24,25 @@ interface SystemHealthPayload {
   persistence: {
     backend: string;
     durable: boolean;
+    configurationRequired?: boolean;
     filePath: string | null;
     lastPersistedAt: string | null;
     lastError: string | null;
+    message?: string;
   };
   scheduler: {
     lastSweepAt: string | null;
     lastSuccessfulCronAt: string | null;
+    nextExpectedExecution?: string | null;
+    overdueJobs?: number;
+    schedulerDelayMs?: number | null;
+    workerHealth?: string;
+    schedulerMode?: string;
     outboundWebhookConfigured: boolean;
     shippingWebhookConfigured: boolean;
     requireCronSecret: boolean;
     requireWebhookSecret: boolean;
+    warning?: string | null;
   };
   counters: {
     totalDispatched: number;
@@ -217,7 +225,7 @@ export function SystemHealthPanel({ lang }: { lang: Language }) {
           </div>
           <div>
             <h3 className="text-sm font-semibold text-slate-900">
-              {isVi ? "Sức khỏe Hệ thống & Hàng đợi V1.2" : "V1.2 System Health & Queue"}
+              {isVi ? "Sức khỏe Hệ thống & Hàng đợi V1.2.1" : "V1.2.1 System Health & Queue"}
             </h3>
             <p className="text-xs text-slate-500">
               {health
@@ -279,6 +287,22 @@ export function SystemHealthPanel({ lang }: { lang: Language }) {
 
       {health && (
         <>
+          {(health.persistence.configurationRequired || health.scheduler.warning) && (
+            <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs text-amber-900">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+              <div className="space-y-0.5">
+                {health.persistence.configurationRequired && (
+                  <p className="font-semibold">
+                    {isVi
+                      ? `Hàng đợi bền vững chưa sẵn sàng (${health.persistence.backend})`
+                      : `Persistent queue not configured (${health.persistence.backend})`}
+                  </p>
+                )}
+                <p>{health.scheduler.warning || health.persistence.message}</p>
+              </div>
+            </div>
+          )}
+
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-xl border border-slate-100 bg-slate-50 p-3">
               <div className="flex items-center gap-1.5 text-xs text-slate-500">
@@ -287,13 +311,17 @@ export function SystemHealthPanel({ lang }: { lang: Language }) {
               </div>
               <p className="mt-1 text-sm font-semibold text-slate-900">{health.persistence.backend}</p>
               <p className="mt-0.5 text-[11px] text-slate-500">
-                {health.persistence.durable
+                {health.persistence.configurationRequired
                   ? isVi
-                    ? "Bền vững qua restart"
-                    : "Durable across restarts"
-                  : isVi
-                    ? "Tạm thời trên RAM (ephemeral)"
-                    : "In-memory ephemeral"}
+                    ? "Cần cấu hình lưu trữ bền vững"
+                    : "Configuration required"
+                  : health.persistence.durable
+                    ? isVi
+                      ? "Bền vững qua restart"
+                      : "Durable across restarts"
+                    : isVi
+                      ? "Tạm thời trên RAM (ephemeral)"
+                      : "In-memory ephemeral"}
               </p>
             </div>
 
@@ -327,7 +355,7 @@ export function SystemHealthPanel({ lang }: { lang: Language }) {
             <div className="rounded-xl border border-slate-100 bg-slate-50 p-3">
               <div className="flex items-center gap-1.5 text-xs text-slate-500">
                 <CheckCircle2 className="h-3.5 w-3.5" />
-                {isVi ? "Lần quét Cron gần nhất" : "Last Cron Sweep"}
+                {isVi ? "Lần quét Cron & Worker" : "Cron & Worker Health"}
               </div>
               <p className="mt-1 text-sm font-semibold text-slate-900">
                 {health.scheduler.lastSuccessfulCronAt
@@ -335,11 +363,33 @@ export function SystemHealthPanel({ lang }: { lang: Language }) {
                   : isVi
                     ? "Chưa chạy"
                     : "Never"}
+                {health.scheduler.workerHealth ? ` · ${health.scheduler.workerHealth}` : ""}
               </p>
               <p className="mt-0.5 text-[11px] text-slate-500">
-                {isVi ? "Hàng chờ retries" : "Total retries"}: {health.counters.totalRetries}
+                {health.scheduler.schedulerMode || "node-interval"} ·{" "}
+                {isVi ? "Quá hạn" : "Overdue"}: {health.scheduler.overdueJobs ?? 0}
+                {health.scheduler.schedulerDelayMs
+                  ? ` (${Math.round(health.scheduler.schedulerDelayMs / 60_000)}m)`
+                  : ""}
               </p>
             </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
+            <span>
+              <strong>{isVi ? "Lần chạy kế tiếp" : "Next run"}:</strong>{" "}
+              {health.scheduler.nextExpectedExecution
+                ? new Date(health.scheduler.nextExpectedExecution).toLocaleString(isVi ? "vi-VN" : "en-US")
+                : isVi
+                  ? "Phụ thuộc external scheduler"
+                  : "External scheduler"}
+            </span>
+            <span>
+              <strong>{isVi ? "Lần thử lại" : "Retries"}:</strong> {health.counters.totalRetries}
+            </span>
+            <span>
+              <strong>{isVi ? "Chế độ" : "Mode"}:</strong> {health.executionMode.toUpperCase()}
+            </span>
           </div>
 
           {capabilities.length > 0 && (

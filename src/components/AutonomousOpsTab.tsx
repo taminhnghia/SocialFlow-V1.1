@@ -312,8 +312,8 @@ export function AutonomousOpsTab({
       try {
         const res = await apiFetch("/api/automation/cron/ack-inbound", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ids: ackIds }),
+          headers: { "Content-Type": "application/json", "x-workspace-id": ownerId },
+          body: JSON.stringify({ workspaceId: ownerId, ids: ackIds }),
         });
         const data = await res.json();
         if (res.ok && data.runtime) {
@@ -363,8 +363,8 @@ export function AutonomousOpsTab({
       try {
         const res = await apiFetch("/api/automation/cron/ack-bank", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ids: ackIds }),
+          headers: { "Content-Type": "application/json", "x-workspace-id": ownerId },
+          body: JSON.stringify({ workspaceId: ownerId, ids: ackIds }),
         });
         const data = await res.json();
         if (res.ok && data.runtime) setRuntime(data.runtime as CronRuntimeStatus);
@@ -373,7 +373,7 @@ export function AutonomousOpsTab({
       }
     }
     return matchedCount;
-  }, []);
+  }, [ownerId]);
 
   const ingestPendingShippingEvents = useCallback(async (events: ShippingStatusEvent[]) => {
     const pending = events.filter((ev) => !ev.ingested);
@@ -411,8 +411,8 @@ export function AutonomousOpsTab({
       try {
         const res = await apiFetch("/api/automation/cron/ack-shipping", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ids: ackIds }),
+          headers: { "Content-Type": "application/json", "x-workspace-id": ownerId },
+          body: JSON.stringify({ workspaceId: ownerId, ids: ackIds }),
         });
         const data = await res.json();
         if (res.ok && data.runtime) setRuntime(data.runtime as CronRuntimeStatus);
@@ -421,20 +421,22 @@ export function AutonomousOpsTab({
       }
     }
     return matchedCount;
-  }, []);
+  }, [ownerId]);
 
   const fetchRuntimeStatus = useCallback(async () => {
     try {
-      const res = await apiFetch("/api/automation/cron/status");
+      const res = await apiFetch("/api/automation/cron/status", {
+        headers: { "x-workspace-id": ownerId },
+      });
       if (!res.ok) return;
       const data = (await res.json()) as CronRuntimeStatus;
       setRuntime(data);
       setWebhookUrlInput((prev) => (prev ? prev : data.outboundWebhookUrl || ""));
       setShippingWebhookInput((prev) => (prev ? prev : data.shippingWebhookUrl || ""));
 
-      // Auto-sync dispatched jobs back into React posts state
+      // Only mark posts as published when the backend has explicit platform confirmation.
       data.jobs
-        .filter((j) => j.status === "dispatched")
+        .filter((j) => j.status === "published")
         .forEach((j) => {
           const match = posts.find((p) => p.id === j.id && p.status !== "published");
           if (match) onUpdatePostStatus(match.id, "published");
@@ -485,6 +487,7 @@ export function AutonomousOpsTab({
     ingestPendingShippingEvents,
     lang,
     onUpdatePostStatus,
+    ownerId,
     posts,
     reconcilePendingBankPayments,
     rules.inboundAutoFulfillEnabled,
@@ -504,8 +507,9 @@ export function AutonomousOpsTab({
     try {
       const res = await apiFetch("/api/automation/cron/sync", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "x-workspace-id": ownerId },
         body: JSON.stringify({
+          workspaceId: ownerId,
           cronEnabled:
             typeof overrideCronEnabled === "boolean"
               ? overrideCronEnabled
@@ -550,8 +554,9 @@ export function AutonomousOpsTab({
       // Sync latest queue first so server always has current scheduled posts
       await apiFetch("/api/automation/cron/sync", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "x-workspace-id": ownerId },
         body: JSON.stringify({
+          workspaceId: ownerId,
           cronEnabled: runtime?.cronEnabled ?? true,
           outboundWebhookUrl: webhookUrlInput.trim(),
           posts: posts.map((p) => ({
@@ -568,24 +573,45 @@ export function AutonomousOpsTab({
 
       const res = await apiFetch("/api/automation/cron/tick", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ forceNextOne: true }),
+        headers: { "Content-Type": "application/json", "x-workspace-id": ownerId },
+        body: JSON.stringify({ workspaceId: ownerId, forceNextOne: true }),
       });
       const data = await res.json();
       if (res.ok && data.runtime) {
-        setRuntime(data.runtime as CronRuntimeStatus);
-        const ids = (data.dispatchedIds || []) as string[];
-        ids.forEach((id) => onUpdatePostStatus(id, "published"));
+        const nextRuntime = data.runtime as CronRuntimeStatus;
+        setRuntime(nextRuntime);
+        const confirmedPublishedIds = nextRuntime.jobs
+          .filter((j) => j.status === "published")
+          .map((j) => j.id);
+        confirmedPublishedIds.forEach((id) => {
+          const match = posts.find((p) => p.id === id && p.status !== "published");
+          if (match) onUpdatePostStatus(id, "published");
+        });
+        const simulatedIds = (data.simulatedIds || []) as string[];
+        const configIds = (data.configRequiredIds || []) as string[];
+        const dispatchedIds = (data.dispatchedIds || []) as string[];
         setBanner({
-          ok: true,
+          ok: configIds.length === 0,
           text:
-            ids.length > 0
+            confirmedPublishedIds.length > 0 && dispatchedIds.length > 0
               ? lang === "vi"
-                ? `Cron 24/7 vừa tự động xuất bản ${ids.length} bài trong hàng đợi và cập nhật trạng thái "Đã đăng"!`
-                : `24/7 Cron Worker just dispatched ${ids.length} queued post(s) and marked them Published!`
-              : lang === "vi"
-                ? "Cron 24/7 đã quét xong — hiện không còn bài nào ở trạng thái chờ đăng."
-                : "Cron sweep completed — no pending queued posts left.",
+                ? `Cron 24/7 vừa xác nhận xuất bản thật ${confirmedPublishedIds.length} bài!`
+                : `Cron worker confirmed ${confirmedPublishedIds.length} published post(s)!`
+              : dispatchedIds.length > 0
+                ? lang === "vi"
+                  ? `Đã gửi ${dispatchedIds.length} yêu cầu tới Webhook — đang chờ nền tảng xác nhận published.`
+                  : `Dispatched ${dispatchedIds.length} request(s) to webhook — awaiting platform confirmation.`
+                : simulatedIds.length > 0
+                  ? lang === "vi"
+                    ? `[DEMO MODE] Đã chạy mô phỏng ${simulatedIds.length} tác vụ (không đánh dấu xuất bản thật).`
+                    : `[DEMO MODE] Simulated ${simulatedIds.length} job(s) safely (not marked published).`
+                  : configIds.length > 0
+                    ? lang === "vi"
+                      ? `Có ${configIds.length} tác vụ dừng ở configuration_required (chưa cấu hình Webhook/API thật).`
+                      : `${configIds.length} job(s) stopped at configuration_required (missing live webhook/API).`
+                    : lang === "vi"
+                      ? "Cron 24/7 đã quét xong — hiện không còn bài nào ở trạng thái chờ đăng."
+                      : "Cron sweep completed — no pending queued posts left.",
         });
       }
     } finally {

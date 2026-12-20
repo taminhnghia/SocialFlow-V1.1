@@ -13,7 +13,12 @@ import {
   type AutomationJobStatus,
   type ExecutionMode,
 } from "../src/types/automation";
-import { DurableQueueStore } from "./persistence/jobQueueStore";
+import {
+  MemoryQueueRepository,
+  resolveDefaultQueueRepository,
+  type QueueRepository,
+  type QueueRepositoryStatus,
+} from "./persistence/queueRepository";
 import { IdempotencyRegistry, normalizeIdempotencyKey } from "./utils/orderReliability";
 import { logStructured } from "./utils/structuredLogger";
 
@@ -62,6 +67,7 @@ export interface CronLogEntry {
   level: "info" | "success" | "warn" | "error";
   message: string;
   correlationId?: string;
+  workspaceId?: string;
 }
 
 export interface InboundWebhookEvent {
@@ -124,7 +130,25 @@ export interface DailyServerRoutine {
   runCount: number;
 }
 
+export type WorkerHealthState = "healthy" | "degraded" | "configuration_required" | "stopped";
+export type SchedulerMode = "node-interval" | "vercel-cron-daily" | "external-cron";
+
+export interface SchedulerHealth {
+  lastCronExecution: string | null;
+  lastSuccessfulExecution: string | null;
+  nextExpectedExecution: string | null;
+  overdueJobs: number;
+  schedulerDelayMs: number | null;
+  workerHealth: WorkerHealthState;
+  schedulerMode: SchedulerMode;
+  intervalMs: number | null;
+  workspaceCount: number;
+  queueStorage: QueueRepositoryStatus;
+  warning: string | null;
+}
+
 export interface AutonomousRuntimeState {
+  workspaceId: string;
   executionMode: ExecutionMode;
   workspaceTimezone: string;
   cronEnabled: boolean;
@@ -143,11 +167,12 @@ export interface AutonomousRuntimeState {
   shippingEvents: ShippingStatusEvent[];
   dailyRoutines: DailyServerRoutine[];
   jobSummary: ReturnType<typeof summarizeJobStatuses>;
-  persistence: ReturnType<DurableQueueStore<PersistedRuntimeSnapshot>["getStatus"]>;
+  persistence: QueueRepositoryStatus;
+  schedulerHealth: SchedulerHealth;
 }
 
-interface PersistedRuntimeSnapshot {
-  schemaVersion: number;
+interface WorkspaceQueueBucket {
+  workspaceId: string;
   executionMode: ExecutionMode;
   workspaceTimezone: string;
   cronEnabled: boolean;
@@ -167,14 +192,53 @@ interface PersistedRuntimeSnapshot {
   dailyRoutines: DailyServerRoutine[];
 }
 
+/** Legacy V1.2.0 (schemaVersion 2) single-bucket disk snapshot shape */
+interface LegacyV2Snapshot {
+  schemaVersion?: number;
+  executionMode?: ExecutionMode;
+  workspaceTimezone?: string;
+  cronEnabled?: boolean;
+  outboundWebhookUrl?: string;
+  shippingWebhookUrl?: string;
+  lastSweepAt?: string | null;
+  lastSuccessfulCronAt?: string | null;
+  totalDispatched?: number;
+  totalPublished?: number;
+  totalSimulated?: number;
+  totalRetries?: number;
+  jobs?: CronDispatchJob[];
+  logs?: CronLogEntry[];
+  inboundEvents?: InboundWebhookEvent[];
+  bankPayments?: BankPaymentEvent[];
+  shippingEvents?: ShippingStatusEvent[];
+  dailyRoutines?: DailyServerRoutine[];
+}
+
+/** V1.2.1 (schemaVersion 3) multi-workspace isolated snapshot shape */
+export interface PersistedMultiWorkspaceSnapshot {
+  schemaVersion: 3;
+  lastCronExecution: string | null;
+  lastSuccessfulExecution: string | null;
+  workspaces: Record<string, WorkspaceQueueBucket>;
+}
+
+export const DEFAULT_WORKSPACE_ID = "default";
 const MAX_JOBS = 200;
 const MAX_LOGS = 120;
 const MAX_EVENTS = 150;
 const DEFAULT_MAX_ATTEMPTS = 4;
 const WORKER_LEASE_MS = 60_000;
+const NODE_SWEEP_INTERVAL_MS = 30_000;
+const VERCEL_DAILY_INTERVAL_MS = 24 * 60 * 60_000;
 const ALLOWED_CARRIERS = new Set<ShippingCarrier>(["GHTK", "GHN", "ViettelPost"]);
 const ORDER_CODE_REGEX = /\b(DH-(?:ROAR|WEB|QR|SUB)-[A-Z0-9]{2,8}-[A-Z0-9]{2,6})\b/i;
 const DEFAULT_WORKER_ID = `worker-${process.pid}-${crypto.randomBytes(3).toString("hex")}`;
+const PROTECTED_SYNC_STATUSES = new Set<AutomationJobStatus>([
+  "published",
+  "dispatched",
+  "confirmation_pending",
+  "processing",
+]);
 
 const INITIAL_DAILY_ROUTINES: DailyServerRoutine[] = [
   {
@@ -229,13 +293,41 @@ const INITIAL_DAILY_ROUTINES: DailyServerRoutine[] = [
   },
 ];
 
-let queueStore = new DurableQueueStore<PersistedRuntimeSnapshot>();
-const bankRefRegistry = new IdempotencyRegistry<string>({ maxEntries: 2000, ttlMs: 7 * 24 * 60 * 60_000 });
-const shippingCallbackRegistry = new IdempotencyRegistry<string>({ maxEntries: 2000, ttlMs: 7 * 24 * 60 * 60_000 });
+let queueRepository: QueueRepository<PersistedMultiWorkspaceSnapshot> =
+  resolveDefaultQueueRepository<PersistedMultiWorkspaceSnapshot>();
 
-function createDefaultSnapshot(): PersistedRuntimeSnapshot {
+const bankRefRegistries = new Map<string, IdempotencyRegistry<string>>();
+const shippingCallbackRegistries = new Map<string, IdempotencyRegistry<string>>();
+
+function getBankRefRegistry(workspaceId: string): IdempotencyRegistry<string> {
+  let reg = bankRefRegistries.get(workspaceId);
+  if (!reg) {
+    reg = new IdempotencyRegistry<string>({ maxEntries: 2000, ttlMs: 7 * 24 * 60 * 60_000 });
+    bankRefRegistries.set(workspaceId, reg);
+  }
+  return reg;
+}
+
+function getShippingCallbackRegistry(workspaceId: string): IdempotencyRegistry<string> {
+  let reg = shippingCallbackRegistries.get(workspaceId);
+  if (!reg) {
+    reg = new IdempotencyRegistry<string>({ maxEntries: 2000, ttlMs: 7 * 24 * 60 * 60_000 });
+    shippingCallbackRegistries.set(workspaceId, reg);
+  }
+  return reg;
+}
+
+export function sanitizeWorkspaceId(raw?: string | null): string {
+  const cleaned = String(raw || "").trim();
+  if (/^[a-zA-Z0-9_-]{1,64}$/.test(cleaned)) {
+    return cleaned;
+  }
+  return DEFAULT_WORKSPACE_ID;
+}
+
+function createDefaultBucket(workspaceId: string): WorkspaceQueueBucket {
   return {
-    schemaVersion: 2,
+    workspaceId,
     executionMode: "demo",
     workspaceTimezone: DEFAULT_WORKSPACE_TIMEZONE,
     cronEnabled: true,
@@ -250,11 +342,11 @@ function createDefaultSnapshot(): PersistedRuntimeSnapshot {
     jobs: [],
     logs: [
       {
-        id: "cron-boot",
+        id: `cron-boot-${workspaceId}`,
         timestamp: new Date().toLocaleTimeString("vi-VN"),
         level: "info",
-        message:
-          "SocialFlow V1.2 Automation Engine khởi động (Chế độ mặc định: DEMO MODE · Không tự báo xuất bản thật khi chưa gắn kết nối).",
+        workspaceId,
+        message: `SocialFlow V1.2.1 Automation Engine khởi động cho workspace "${workspaceId}" (Chế độ mặc định: DEMO MODE).`,
       },
     ],
     inboundEvents: [],
@@ -264,90 +356,298 @@ function createDefaultSnapshot(): PersistedRuntimeSnapshot {
   };
 }
 
-function hydrateState(): PersistedRuntimeSnapshot {
-  const defaults = createDefaultSnapshot();
-  const loaded = process.env.NODE_ENV === "test" ? null : queueStore.load();
-  if (!loaded || typeof loaded !== "object") return defaults;
+function createDefaultMultiSnapshot(): PersistedMultiWorkspaceSnapshot {
+  return {
+    schemaVersion: 3,
+    lastCronExecution: null,
+    lastSuccessfulExecution: null,
+    workspaces: {
+      [DEFAULT_WORKSPACE_ID]: createDefaultBucket(DEFAULT_WORKSPACE_ID),
+    },
+  };
+}
 
-  const jobs = Array.isArray(loaded.jobs)
-    ? loaded.jobs.map((j) => ({
-        ...j,
-        jobId: j.jobId || j.id,
-        workspaceId: j.workspaceId || "default",
-        ownerId: j.ownerId || "system",
-        type: j.type || "social_post",
-        provider: j.provider || (j.platform ? String(j.platform) : "webhook"),
-        executionMode: (j.executionMode === "live" ? "live" : "demo") as ExecutionMode,
-        retryCount: typeof j.retryCount === "number" ? j.retryCount : Math.max(0, (j.attempts || 1) - 1),
-        maxAttempts: typeof j.maxAttempts === "number" ? j.maxAttempts : DEFAULT_MAX_ATTEMPTS,
-        scheduledAtUtcMs:
-          typeof j.scheduledAtUtcMs === "number"
-            ? j.scheduledAtUtcMs
-            : parseScheduledAtToUtcMs(j.scheduledAt, loaded.workspaceTimezone || DEFAULT_WORKSPACE_TIMEZONE),
-        idempotencyKey: j.idempotencyKey || `${j.id}:${j.scheduledAt}`,
-        correlationId: j.correlationId || crypto.randomUUID(),
-        createdAt: j.createdAt || new Date().toISOString(),
-        updatedAt: j.updatedAt || new Date().toISOString(),
-      }))
+function normalizeJobRecord(
+  j: CronDispatchJob,
+  fallbackWorkspaceId: string,
+  timezone: string,
+): CronDispatchJob {
+  const ws = sanitizeWorkspaceId(j.workspaceId || fallbackWorkspaceId);
+  const jobId = j.jobId || j.id;
+  return {
+    ...j,
+    id: jobId,
+    jobId,
+    workspaceId: ws,
+    ownerId: j.ownerId || "system",
+    type: j.type || "social_post",
+    provider: j.provider || (j.platform ? String(j.platform) : "webhook"),
+    executionMode: (j.executionMode === "live" ? "live" : "demo") as ExecutionMode,
+    retryCount:
+      typeof j.retryCount === "number" ? j.retryCount : Math.max(0, (j.attempts || 1) - 1),
+    maxAttempts: typeof j.maxAttempts === "number" ? j.maxAttempts : DEFAULT_MAX_ATTEMPTS,
+    scheduledAtUtcMs:
+      typeof j.scheduledAtUtcMs === "number"
+        ? j.scheduledAtUtcMs
+        : parseScheduledAtToUtcMs(j.scheduledAt, timezone || DEFAULT_WORKSPACE_TIMEZONE),
+    idempotencyKey: j.idempotencyKey || `${ws}:${jobId}:${j.scheduledAt}`,
+    correlationId: j.correlationId || crypto.randomUUID(),
+    createdAt: j.createdAt || new Date().toISOString(),
+    updatedAt: j.updatedAt || new Date().toISOString(),
+  };
+}
+
+function normalizeBucket(
+  raw: Partial<WorkspaceQueueBucket> | LegacyV2Snapshot,
+  workspaceId: string,
+): WorkspaceQueueBucket {
+  const defaults = createDefaultBucket(workspaceId);
+  const timezone = raw.workspaceTimezone || DEFAULT_WORKSPACE_TIMEZONE;
+  const jobs = Array.isArray(raw.jobs)
+    ? raw.jobs.map((j) => normalizeJobRecord(j, workspaceId, timezone))
     : [];
 
-  // Restore idempotency registries for persisted payment & shipping events
-  if (Array.isArray(loaded.bankPayments)) {
-    for (const ev of loaded.bankPayments) {
-      if (ev.bankRef) bankRefRegistry.set(ev.bankRef, ev.id);
-    }
+  const bankPayments = Array.isArray(raw.bankPayments) ? raw.bankPayments.slice(0, MAX_EVENTS) : [];
+  const shippingEvents = Array.isArray(raw.shippingEvents)
+    ? raw.shippingEvents.slice(0, MAX_EVENTS)
+    : [];
+
+  const bReg = getBankRefRegistry(workspaceId);
+  for (const ev of bankPayments) {
+    if (ev.bankRef) bReg.set(ev.bankRef, ev.id);
   }
-  if (Array.isArray(loaded.shippingEvents)) {
-    for (const ev of loaded.shippingEvents) {
-      shippingCallbackRegistry.set(`${ev.carrier}:${ev.trackingCode}:${ev.orderCode}:${ev.nextStatus}`, ev.id);
-    }
+  const sReg = getShippingCallbackRegistry(workspaceId);
+  for (const ev of shippingEvents) {
+    sReg.set(`${ev.carrier}:${ev.trackingCode}:${ev.orderCode}:${ev.nextStatus}`, ev.id);
   }
 
   return {
-    schemaVersion: 2,
-    executionMode: loaded.executionMode === "live" ? "live" : "demo",
-    workspaceTimezone: loaded.workspaceTimezone || DEFAULT_WORKSPACE_TIMEZONE,
-    cronEnabled: typeof loaded.cronEnabled === "boolean" ? loaded.cronEnabled : true,
-    outboundWebhookUrl: typeof loaded.outboundWebhookUrl === "string" ? loaded.outboundWebhookUrl : "",
-    shippingWebhookUrl: typeof loaded.shippingWebhookUrl === "string" ? loaded.shippingWebhookUrl : "",
-    lastSweepAt: loaded.lastSweepAt || null,
-    lastSuccessfulCronAt: loaded.lastSuccessfulCronAt || null,
-    totalDispatched: Number(loaded.totalDispatched) || 0,
-    totalPublished: Number(loaded.totalPublished) || 0,
-    totalSimulated: Number(loaded.totalSimulated) || 0,
-    totalRetries: Number(loaded.totalRetries) || 0,
+    workspaceId,
+    executionMode: raw.executionMode === "live" ? "live" : "demo",
+    workspaceTimezone: timezone,
+    cronEnabled: typeof raw.cronEnabled === "boolean" ? raw.cronEnabled : true,
+    outboundWebhookUrl: typeof raw.outboundWebhookUrl === "string" ? raw.outboundWebhookUrl : "",
+    shippingWebhookUrl: typeof raw.shippingWebhookUrl === "string" ? raw.shippingWebhookUrl : "",
+    lastSweepAt: raw.lastSweepAt || null,
+    lastSuccessfulCronAt: raw.lastSuccessfulCronAt || null,
+    totalDispatched: Number(raw.totalDispatched) || 0,
+    totalPublished: Number(raw.totalPublished) || 0,
+    totalSimulated: Number(raw.totalSimulated) || 0,
+    totalRetries: Number(raw.totalRetries) || 0,
     jobs,
-    logs: Array.isArray(loaded.logs) && loaded.logs.length > 0 ? loaded.logs.slice(0, MAX_LOGS) : defaults.logs,
-    inboundEvents: Array.isArray(loaded.inboundEvents) ? loaded.inboundEvents.slice(0, MAX_EVENTS) : [],
-    bankPayments: Array.isArray(loaded.bankPayments) ? loaded.bankPayments.slice(0, MAX_EVENTS) : [],
-    shippingEvents: Array.isArray(loaded.shippingEvents) ? loaded.shippingEvents.slice(0, MAX_EVENTS) : [],
+    logs: Array.isArray(raw.logs) && raw.logs.length > 0 ? raw.logs.slice(0, MAX_LOGS) : defaults.logs,
+    inboundEvents: Array.isArray(raw.inboundEvents) ? raw.inboundEvents.slice(0, MAX_EVENTS) : [],
+    bankPayments,
+    shippingEvents,
     dailyRoutines:
-      Array.isArray(loaded.dailyRoutines) && loaded.dailyRoutines.length > 0
-        ? loaded.dailyRoutines
+      Array.isArray(raw.dailyRoutines) && raw.dailyRoutines.length > 0
+        ? raw.dailyRoutines.map((r) => ({ ...r }))
         : defaults.dailyRoutines,
   };
 }
 
-let state: PersistedRuntimeSnapshot = hydrateState();
-let sweepInterval: NodeJS.Timeout | null = null;
-let isSafeUrlValidator: (url: string) => boolean = () => false;
+function hydrateState(repo: QueueRepository<PersistedMultiWorkspaceSnapshot>): PersistedMultiWorkspaceSnapshot {
+  bankRefRegistries.clear();
+  shippingCallbackRegistries.clear();
 
-function persist(): void {
-  if (process.env.NODE_ENV === "test") return;
-  queueStore.save(state);
+  const defaults = createDefaultMultiSnapshot();
+  const status = repo.getStatus();
+  // Skip loading legacy disk snapshot only when explicitly running isolated test memory repo
+  if (process.env.NODE_ENV === "test" && status.backend === "memory-ephemeral") {
+    return defaults;
+  }
+
+  const loaded = repo.loadAll() as (PersistedMultiWorkspaceSnapshot | LegacyV2Snapshot | null);
+  if (!loaded || typeof loaded !== "object") {
+    return defaults;
+  }
+
+  // V1.2.1 schemaVersion 3 multi-workspace format
+  if ("workspaces" in loaded && loaded.workspaces && typeof loaded.workspaces === "object") {
+    const workspaces: Record<string, WorkspaceQueueBucket> = {};
+    for (const [rawId, rawBucket] of Object.entries(loaded.workspaces)) {
+      if (!rawBucket || typeof rawBucket !== "object") continue;
+      const wsId = sanitizeWorkspaceId(rawId);
+      workspaces[wsId] = normalizeBucket(rawBucket, wsId);
+    }
+    if (Object.keys(workspaces).length === 0) {
+      workspaces[DEFAULT_WORKSPACE_ID] = createDefaultBucket(DEFAULT_WORKSPACE_ID);
+    }
+    return {
+      schemaVersion: 3,
+      lastCronExecution: loaded.lastCronExecution || null,
+      lastSuccessfulExecution: loaded.lastSuccessfulExecution || null,
+      workspaces,
+    };
+  }
+
+  // Seamless migration from legacy V1.2.0 schemaVersion 2 single-bucket snapshot
+  const legacy = loaded as LegacyV2Snapshot;
+  const workspaces: Record<string, WorkspaceQueueBucket> = {};
+  const legacyJobs = Array.isArray(legacy.jobs) ? legacy.jobs : [];
+  const defaultBucket = normalizeBucket({ ...legacy, jobs: [] }, DEFAULT_WORKSPACE_ID);
+  workspaces[DEFAULT_WORKSPACE_ID] = defaultBucket;
+
+  for (const job of legacyJobs) {
+    const wsId = sanitizeWorkspaceId(job.workspaceId || DEFAULT_WORKSPACE_ID);
+    if (!workspaces[wsId]) {
+      workspaces[wsId] = createDefaultBucket(wsId);
+    }
+    workspaces[wsId].jobs.push(normalizeJobRecord(job, wsId, workspaces[wsId].workspaceTimezone));
+  }
+
+  return {
+    schemaVersion: 3,
+    lastCronExecution: legacy.lastSweepAt || null,
+    lastSuccessfulExecution: legacy.lastSuccessfulCronAt || null,
+    workspaces,
+  };
 }
 
-function pushLog(level: CronLogEntry["level"], message: string, correlationId?: string): void {
-  state.logs.unshift({
+let rootState: PersistedMultiWorkspaceSnapshot = hydrateState(queueRepository);
+let sweepInterval: NodeJS.Timeout | null = null;
+let workerStopped = false;
+let isSafeUrlValidator: (url: string) => boolean = () => false;
+
+function getBucket(workspaceId?: string | null): WorkspaceQueueBucket {
+  const wsId = sanitizeWorkspaceId(workspaceId);
+  let bucket = rootState.workspaces[wsId];
+  if (!bucket) {
+    bucket = createDefaultBucket(wsId);
+    rootState.workspaces[wsId] = bucket;
+  }
+  return bucket;
+}
+
+function persist(): void {
+  const status = queueRepository.getStatus();
+  if (process.env.NODE_ENV === "test" && status.backend === "memory-ephemeral") {
+    queueRepository.saveAll(rootState);
+    return;
+  }
+  queueRepository.saveAll(rootState);
+}
+
+function pushLog(
+  bucket: WorkspaceQueueBucket,
+  level: CronLogEntry["level"],
+  message: string,
+  correlationId?: string,
+): void {
+  bucket.logs.unshift({
     id: `clog-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     timestamp: new Date().toLocaleTimeString("vi-VN"),
     level,
+    workspaceId: bucket.workspaceId,
     message: message.slice(0, 320),
     correlationId,
   });
-  if (state.logs.length > MAX_LOGS) {
-    state.logs.length = MAX_LOGS;
+  if (bucket.logs.length > MAX_LOGS) {
+    bucket.logs.length = MAX_LOGS;
   }
+}
+
+function resolveSchedulerMode(): { mode: SchedulerMode; intervalMs: number | null } {
+  if (process.env.SCHEDULER_MODE === "external-cron") {
+    return { mode: "external-cron", intervalMs: null };
+  }
+  if (process.env.VERCEL) {
+    return { mode: "vercel-cron-daily", intervalMs: VERCEL_DAILY_INTERVAL_MS };
+  }
+  return { mode: "node-interval", intervalMs: NODE_SWEEP_INTERVAL_MS };
+}
+
+function computeNextVercelDailyUtcIso(nowMs: number): string {
+  const d = new Date(nowMs);
+  const next = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 1, 0, 0, 0));
+  if (next.getTime() <= nowMs) {
+    next.setUTCDate(next.getUTCDate() + 1);
+  }
+  return next.toISOString();
+}
+
+export function getSchedulerHealth(options?: {
+  workspaceId?: string;
+  nowMs?: number;
+}): SchedulerHealth {
+  const nowMs = options?.nowMs ?? Date.now();
+  const storageStatus = queueRepository.getStatus();
+  const { mode, intervalMs } = resolveSchedulerMode();
+
+  const targetBuckets = options?.workspaceId
+    ? [getBucket(options.workspaceId)]
+    : Object.values(rootState.workspaces);
+
+  let overdueJobs = 0;
+  let maxDelayMs = 0;
+
+  for (const bucket of targetBuckets) {
+    for (const job of bucket.jobs) {
+      if (!isClaimableJobStatus(job.status)) continue;
+      let dueMs: number | null = null;
+      if (job.status === "retry_wait" && job.nextRetryAt) {
+        const parsed = Date.parse(job.nextRetryAt);
+        dueMs = Number.isFinite(parsed) ? parsed : null;
+      } else {
+        dueMs =
+          typeof job.scheduledAtUtcMs === "number"
+            ? job.scheduledAtUtcMs
+            : parseScheduledAtToUtcMs(job.scheduledAt, bucket.workspaceTimezone);
+      }
+      if (dueMs !== null && dueMs <= nowMs) {
+        overdueJobs += 1;
+        const delay = nowMs - dueMs;
+        if (delay > maxDelayMs) maxDelayMs = delay;
+      }
+    }
+  }
+
+  let nextExpectedExecution: string | null = null;
+  if (mode === "node-interval" && intervalMs) {
+    const baseMs = rootState.lastCronExecution ? Date.parse(rootState.lastCronExecution) : nowMs;
+    nextExpectedExecution = new Date((Number.isFinite(baseMs) ? baseMs : nowMs) + intervalMs).toISOString();
+  } else if (mode === "vercel-cron-daily") {
+    nextExpectedExecution = computeNextVercelDailyUtcIso(nowMs);
+  }
+
+  let workerHealth: WorkerHealthState = "healthy";
+  const warnings: string[] = [];
+
+  if (storageStatus.configurationRequired) {
+    workerHealth = "configuration_required";
+    warnings.push(
+      "Hàng đợi bền vững chưa được cấu hình (configuration_required) — không fallback âm thầm về RAM.",
+    );
+  } else if (workerStopped) {
+    workerHealth = "stopped";
+    warnings.push("Worker lập lịch đang dừng.");
+  } else if (mode === "vercel-cron-daily") {
+    workerHealth = "degraded";
+    warnings.push(
+      "Vercel Cron hiện chạy 1 lần/ngày (0 1 * * * UTC). Để lập lịch nhiều lần/ngày, cấu hình external scheduler hoặc Node.js long-running worker (xem docs/SCHEDULER_DEPLOYMENT.md).",
+    );
+  } else if (overdueJobs > 0 && maxDelayMs > 5 * 60_000) {
+    workerHealth = "degraded";
+    warnings.push(`Có ${overdueJobs} tác vụ quá hạn (trễ tối đa ${Math.round(maxDelayMs / 60_000)} phút).`);
+  }
+
+  if (overdueJobs > 0 && workerHealth === "healthy") {
+    warnings.push(`Có ${overdueJobs} tác vụ đến hạn đang chờ lượt quét tiếp theo.`);
+  }
+
+  return {
+    lastCronExecution: rootState.lastCronExecution,
+    lastSuccessfulExecution: rootState.lastSuccessfulExecution,
+    nextExpectedExecution,
+    overdueJobs,
+    schedulerDelayMs: overdueJobs > 0 ? maxDelayMs : null,
+    workerHealth,
+    schedulerMode: mode,
+    intervalMs,
+    workspaceCount: Object.keys(rootState.workspaces).length,
+    queueStorage: storageStatus,
+    warning: warnings.length > 0 ? warnings.join(" ") : null,
+  };
 }
 
 function transitionJobStatus(job: CronDispatchJob, next: AutomationJobStatus): boolean {
@@ -383,7 +683,6 @@ export function claimJobForWorker(
     if (Number.isFinite(leaseExpMs) && leaseExpMs > nowMs) {
       return false; // actively leased by another worker
     }
-    // Expired lease recovery
     logStructured({
       level: "warn",
       module: "automation",
@@ -480,13 +779,7 @@ async function dispatchOutboundWebhook(
 }
 
 /**
- * True Automation Engine job dispatcher:
- * - DEMO mode: executes safely as `simulated`, never incrementing `published` or `dispatched`.
- * - LIVE mode without outbound webhook/provider: returns `configuration_required` honestly.
- * - LIVE mode with webhook HTTP 2xx: marks `dispatched` (or `published` ONLY if provider returns
- *   explicit confirmation `{ confirmed: true, externalPostId: "..." }`).
- * - Unknown delivery outcome (timeout / network drop): marks `confirmation_pending` to prevent
- *   blind duplicate posting before reconciliation.
+ * True Automation Engine job dispatcher scoped strictly to the job's workspace bucket.
  */
 export async function dispatchSingleJob(
   job: CronDispatchJob,
@@ -496,25 +789,31 @@ export async function dispatchSingleJob(
     fetcher?: typeof dispatchOutboundWebhook;
   },
 ): Promise<CronDispatchJob> {
+  const bucket = getBucket(job.workspaceId);
   const startedMs = options?.nowMs ?? Date.now();
   const claimed = claimJobForWorker(job, options?.workerId, startedMs);
   if (!claimed) return job;
 
   job.attempts += 1;
   job.retryCount = Math.max(0, job.attempts - 1);
-  job.executionMode = state.executionMode;
+  job.executionMode = bucket.executionMode;
 
   try {
     // 1. Explicit Demo Mode — never fakes live publishing
-    if (state.executionMode === "demo") {
+    if (bucket.executionMode === "demo") {
       transitionJobStatus(job, "simulated");
       job.completedAt = new Date(startedMs).toISOString();
       job.lastError = undefined;
       job.errorCategory = undefined;
       job.lastOutcome =
         "[DEMO MODE · Mô phỏng] Tác vụ đã chạy mô phỏng thành công. Không tác động tới tài khoản mạng xã hội thật.";
-      state.totalSimulated += 1;
-      pushLog("info", `[DEMO · Mô phỏng] "${job.title.slice(0, 48)}" → simulated (không tính vào bài đã đăng thật).`, job.correlationId);
+      bucket.totalSimulated += 1;
+      pushLog(
+        bucket,
+        "info",
+        `[DEMO · Mô phỏng] "${job.title.slice(0, 48)}" → simulated (không tính vào bài đã đăng thật).`,
+        job.correlationId,
+      );
       logStructured({
         level: "info",
         module: "automation",
@@ -528,14 +827,17 @@ export async function dispatchSingleJob(
       return job;
     }
 
-    // 2. Live Mode requires configured & safe outbound connection
-    const hasWebhook = Boolean(state.outboundWebhookUrl && isSafeUrlValidator(state.outboundWebhookUrl));
+    // 2. Live Mode requires configured & safe outbound connection for this workspace
+    const hasWebhook = Boolean(
+      bucket.outboundWebhookUrl && isSafeUrlValidator(bucket.outboundWebhookUrl),
+    );
     if (!hasWebhook) {
       transitionJobStatus(job, "configuration_required");
       job.errorCategory = "configuration";
       job.lastError = "Chưa cấu hình URL Webhook hoặc kết nối nền tảng chính thức (LIVE MODE).";
       job.lastOutcome = "Cần cấu hình kết nối trước khi chạy thật — không tự đánh dấu đã xuất bản.";
       pushLog(
+        bucket,
         "warn",
         `[Cần cấu hình] "${job.title.slice(0, 44)}" dừng ở configuration_required (LIVE MODE thiếu webhook/API).`,
         job.correlationId,
@@ -556,7 +858,7 @@ export async function dispatchSingleJob(
     // 3. Live Outbound Dispatch with idempotency key & correlation ID
     const doFetch = options?.fetcher ?? dispatchOutboundWebhook;
     const result = await doFetch(
-      state.outboundWebhookUrl,
+      bucket.outboundWebhookUrl,
       "cron.post_dispatched",
       {
         job: {
@@ -579,7 +881,7 @@ export async function dispatchSingleJob(
       job.dispatchedAt = nowIso;
       job.lastError = undefined;
       job.errorCategory = undefined;
-      state.totalDispatched += 1;
+      bucket.totalDispatched += 1;
 
       const confirmedFlag = result.body?.confirmed === true;
       const extPostId =
@@ -589,7 +891,8 @@ export async function dispatchSingleJob(
             ? result.body.postId.trim().slice(0, 120)
             : undefined;
       const extPostUrl =
-        typeof result.body?.externalPostUrl === "string" && /^https:\/\//i.test(result.body.externalPostUrl)
+        typeof result.body?.externalPostUrl === "string" &&
+        /^https:\/\//i.test(result.body.externalPostUrl)
           ? result.body.externalPostUrl.trim().slice(0, 300)
           : undefined;
 
@@ -597,19 +900,23 @@ export async function dispatchSingleJob(
       if (extPostUrl) job.externalPostUrl = extPostUrl;
 
       if (confirmedFlag && extPostId) {
-        // Explicit platform confirmation received
         transitionJobStatus(job, "published");
         job.publishedAt = nowIso;
         job.confirmedAt = nowIso;
         job.completedAt = nowIso;
         job.lastOutcome = `Đã xuất bản thật & xác nhận từ nền tảng (ID: ${extPostId})`;
-        state.totalPublished += 1;
-        pushLog("success", `[Đã xuất bản thật] "${job.title.slice(0, 44)}" (ID: ${extPostId}).`, job.correlationId);
+        bucket.totalPublished += 1;
+        pushLog(
+          bucket,
+          "success",
+          `[Đã xuất bản thật] "${job.title.slice(0, 44)}" (ID: ${extPostId}).`,
+          job.correlationId,
+        );
       } else {
-        // Webhook accepted request, awaiting final platform confirmation
         transitionJobStatus(job, "dispatched");
         job.lastOutcome = `Đã gửi yêu cầu tới Webhook (HTTP ${result.status}) — chờ nền tảng xác nhận cuối để chuyển sang published.`;
         pushLog(
+          bucket,
           "info",
           `[Đã gửi yêu cầu] "${job.title.slice(0, 44)}" → Webhook HTTP ${result.status} (chưa ghi nhận published).`,
           job.correlationId,
@@ -640,10 +947,10 @@ export async function dispatchSingleJob(
     job.lastError = reason;
 
     if (category === "unknown_delivery") {
-      // Avoid blindly duplicating external posts when outcome is ambiguous
       transitionJobStatus(job, "confirmation_pending");
       job.lastOutcome = `Kết quả gửi chưa xác định (${reason}) — tạm dừng ở confirmation_pending để đối soát trước khi thử lại.`;
       pushLog(
+        bucket,
         "warn",
         `[Cần đối soát] "${job.title.slice(0, 42)}" chưa rõ kết quả gửi (${reason}). Tránh gửi lặp.`,
         job.correlationId,
@@ -654,7 +961,12 @@ export async function dispatchSingleJob(
     if (category === "authentication" || category === "configuration") {
       transitionJobStatus(job, "configuration_required");
       job.lastOutcome = `Lỗi xác thực/cấu hình (${reason}). Vui lòng kiểm tra khóa kết nối.`;
-      pushLog("error", `[Lỗi cấu hình] "${job.title.slice(0, 44)}" (${reason}).`, job.correlationId);
+      pushLog(
+        bucket,
+        "error",
+        `[Lỗi cấu hình] "${job.title.slice(0, 44)}" (${reason}).`,
+        job.correlationId,
+      );
       return job;
     }
 
@@ -668,8 +980,9 @@ export async function dispatchSingleJob(
       transitionJobStatus(job, "retry_wait");
       job.nextRetryAt = new Date(startedMs + delayMs).toISOString();
       job.lastOutcome = `Lỗi tạm thời (${category} · ${reason}) lần ${job.attempts}/${job.maxAttempts} — thử lại sau ~${minutes} phút.`;
-      state.totalRetries += 1;
+      bucket.totalRetries += 1;
       pushLog(
+        bucket,
         "warn",
         `[Retry ${job.attempts}/${job.maxAttempts}] "${job.title.slice(0, 40)}" (${reason}), hẹn sau ~${minutes}p.`,
         job.correlationId,
@@ -678,7 +991,12 @@ export async function dispatchSingleJob(
       transitionJobStatus(job, "failed");
       job.completedAt = new Date().toISOString();
       job.lastOutcome = `Thất bại (${category} · ${reason}) sau ${job.attempts}/${job.maxAttempts} lần thử.`;
-      pushLog("error", `[Thất bại] "${job.title.slice(0, 44)}" (${category}: ${reason}).`, job.correlationId);
+      pushLog(
+        bucket,
+        "error",
+        `[Thất bại] "${job.title.slice(0, 44)}" (${category}: ${reason}).`,
+        job.correlationId,
+      );
     }
 
     logStructured({
@@ -699,11 +1017,14 @@ export async function dispatchSingleJob(
   }
 }
 
-async function evaluateDailyBiologicalClock(now = new Date()): Promise<DailyRoutineId[]> {
-  const { dateIso, hhmm } = getDateTimePartsInTimezone(now, state.workspaceTimezone);
+async function evaluateDailyBiologicalClock(
+  bucket: WorkspaceQueueBucket,
+  now = new Date(),
+): Promise<DailyRoutineId[]> {
+  const { dateIso, hhmm } = getDateTimePartsInTimezone(now, bucket.workspaceTimezone);
   const fired: DailyRoutineId[] = [];
 
-  for (const routine of state.dailyRoutines) {
+  for (const routine of bucket.dailyRoutines) {
     if (!routine.enabled) continue;
     if (routine.lastRunDate === dateIso) continue;
     if (hhmm >= routine.timeHHMM) {
@@ -711,15 +1032,16 @@ async function evaluateDailyBiologicalClock(now = new Date()): Promise<DailyRout
       routine.lastRunAt = now.toISOString();
       routine.runCount += 1;
       fired.push(routine.id);
-      const prefix = state.executionMode === "demo" ? "[DEMO · Đồng hồ 24/7" : "[Đồng hồ 24/7";
-      pushLog("info", `${prefix} · ${routine.timeHHMM}] Kích hoạt: ${routine.labelVi}.`);
+      const prefix = bucket.executionMode === "demo" ? "[DEMO · Đồng hồ 24/7" : "[Đồng hồ 24/7";
+      pushLog(bucket, "info", `${prefix} · ${routine.timeHHMM}] Kích hoạt: ${routine.labelVi}.`);
 
       if (
-        state.executionMode === "live" &&
-        state.outboundWebhookUrl &&
-        isSafeUrlValidator(state.outboundWebhookUrl)
+        bucket.executionMode === "live" &&
+        bucket.outboundWebhookUrl &&
+        isSafeUrlValidator(bucket.outboundWebhookUrl)
       ) {
-        void dispatchOutboundWebhook(state.outboundWebhookUrl, `routine.${routine.id}`, {
+        void dispatchOutboundWebhook(bucket.outboundWebhookUrl, `routine.${routine.id}`, {
+          workspaceId: bucket.workspaceId,
           routineId: routine.id,
           timeHHMM: routine.timeHHMM,
           label: routine.labelVi,
@@ -735,6 +1057,7 @@ async function evaluateDailyBiologicalClock(now = new Date()): Promise<DailyRout
 }
 
 export async function runCronSweep(options?: {
+  workspaceId?: string;
   forceNextOne?: boolean;
   nowMs?: number;
   maxBatch?: number;
@@ -746,74 +1069,88 @@ export async function runCronSweep(options?: {
   simulatedIds: string[];
   configRequiredIds: string[];
   firedRoutines: DailyRoutineId[];
+  sweptWorkspaces: string[];
 }> {
   const nowMs = options?.nowMs ?? Date.now();
   const nowDate = new Date(nowMs);
-  state.lastSweepAt = nowDate.toISOString();
+  const sweptAt = nowDate.toISOString();
+  rootState.lastCronExecution = sweptAt;
+
+  const targetBuckets = options?.workspaceId
+    ? [getBucket(options.workspaceId)]
+    : Object.values(rootState.workspaces);
+
   const dispatchedIds: string[] = [];
   const simulatedIds: string[] = [];
   const configRequiredIds: string[] = [];
+  const firedRoutines: DailyRoutineId[] = [];
+  const sweptWorkspaces: string[] = [];
 
-  if (!state.cronEnabled && !options?.forceNextOne) {
-    persist();
-    return {
-      sweptAt: state.lastSweepAt,
-      executionMode: state.executionMode,
-      dispatchedIds,
-      simulatedIds,
-      configRequiredIds,
-      firedRoutines: [],
-    };
+  for (const bucket of targetBuckets) {
+    bucket.lastSweepAt = sweptAt;
+    sweptWorkspaces.push(bucket.workspaceId);
+
+    if (!bucket.cronEnabled && !options?.forceNextOne) {
+      continue;
+    }
+
+    const bucketFired = await evaluateDailyBiologicalClock(bucket, nowDate);
+    firedRoutines.push(...bucketFired);
+
+    const eligible = bucket.jobs.filter((job) => {
+      if (job.status === "processing") {
+        const leaseExp = job.leaseUntil ? Date.parse(job.leaseUntil) : 0;
+        return !Number.isFinite(leaseExp) || leaseExp <= nowMs;
+      }
+      if (!isClaimableJobStatus(job.status)) return false;
+      if (job.status === "retry_wait" && job.nextRetryAt) {
+        return Date.parse(job.nextRetryAt) <= nowMs;
+      }
+      if (options?.forceNextOne) return true;
+      const dueTs =
+        typeof job.scheduledAtUtcMs === "number"
+          ? job.scheduledAtUtcMs
+          : parseScheduledAtToUtcMs(job.scheduledAt, bucket.workspaceTimezone);
+      return dueTs !== null && dueTs <= nowMs;
+    });
+
+    const maxBatch = Math.min(20, Math.max(1, options?.maxBatch ?? (options?.forceNextOne ? 1 : 5)));
+    const batch = eligible.slice(0, maxBatch);
+
+    for (const job of batch) {
+      await dispatchSingleJob(job, { workerId: options?.workerId, nowMs });
+      if (job.status === "dispatched" || job.status === "published") {
+        dispatchedIds.push(job.id);
+      } else if (job.status === "simulated") {
+        simulatedIds.push(job.id);
+      } else if (job.status === "configuration_required") {
+        configRequiredIds.push(job.id);
+      }
+    }
+
+    bucket.lastSuccessfulCronAt = sweptAt;
+
+    if (options?.forceNextOne && batch.length === 0) {
+      pushLog(
+        bucket,
+        "info",
+        "[Cron 24/7] Quét hàng đợi xong — chưa có bài đến hạn ở trạng thái chờ xử lý.",
+      );
+    }
   }
 
-  const firedRoutines = await evaluateDailyBiologicalClock(nowDate);
-
-  const eligible = state.jobs.filter((job) => {
-    // Allow recovering expired processing leases
-    if (job.status === "processing") {
-      const leaseExp = job.leaseUntil ? Date.parse(job.leaseUntil) : 0;
-      return !Number.isFinite(leaseExp) || leaseExp <= nowMs;
-    }
-    if (!isClaimableJobStatus(job.status)) return false;
-    if (job.status === "retry_wait" && job.nextRetryAt) {
-      return Date.parse(job.nextRetryAt) <= nowMs;
-    }
-    if (options?.forceNextOne) return true;
-    const dueTs =
-      typeof job.scheduledAtUtcMs === "number"
-        ? job.scheduledAtUtcMs
-        : parseScheduledAtToUtcMs(job.scheduledAt, state.workspaceTimezone);
-    return dueTs !== null && dueTs <= nowMs;
-  });
-
-  const maxBatch = Math.min(20, Math.max(1, options?.maxBatch ?? (options?.forceNextOne ? 1 : 5)));
-  const batch = eligible.slice(0, maxBatch);
-
-  for (const job of batch) {
-    await dispatchSingleJob(job, { workerId: options?.workerId, nowMs });
-    if (job.status === "dispatched" || job.status === "published") {
-      dispatchedIds.push(job.id);
-    } else if (job.status === "simulated") {
-      simulatedIds.push(job.id);
-    } else if (job.status === "configuration_required") {
-      configRequiredIds.push(job.id);
-    }
-  }
-
-  state.lastSuccessfulCronAt = new Date(nowMs).toISOString();
+  rootState.lastSuccessfulExecution = sweptAt;
   persist();
 
-  if (options?.forceNextOne && batch.length === 0) {
-    pushLog("info", "[Cron 24/7] Quét hàng đợi xong — chưa có bài đến hạn ở trạng thái chờ xử lý.");
-  }
-
+  const primaryBucket = getBucket(options?.workspaceId);
   return {
-    sweptAt: state.lastSweepAt,
-    executionMode: state.executionMode,
+    sweptAt,
+    executionMode: primaryBucket.executionMode,
     dispatchedIds,
     simulatedIds,
     configRequiredIds,
     firedRoutines,
+    sweptWorkspaces,
   };
 }
 
@@ -823,24 +1160,52 @@ export function registerSafeUrlValidator(urlValidator: (url: string) => boolean)
 
 export function startAutonomousCronWorker(urlValidator: (url: string) => boolean): void {
   registerSafeUrlValidator(urlValidator);
+  workerStopped = false;
+  // Never spawn setInterval on serverless or in automated test runs
   if (process.env.VERCEL || sweepInterval || process.env.NODE_ENV === "test") return;
   sweepInterval = setInterval(() => {
     void runCronSweep();
-  }, 30_000);
+  }, NODE_SWEEP_INTERVAL_MS);
 }
 
-export function setExecutionMode(mode: ExecutionMode): AutonomousRuntimeState {
-  state.executionMode = mode === "live" ? "live" : "demo";
+export function stopAutonomousCronWorker(): void {
+  if (sweepInterval) {
+    clearInterval(sweepInterval);
+    sweepInterval = null;
+  }
+  workerStopped = true;
+}
+
+export function configureQueueRepository(
+  repo: QueueRepository<PersistedMultiWorkspaceSnapshot>,
+): void {
+  queueRepository = repo;
+  rootState = hydrateState(queueRepository);
+}
+
+export function setExecutionMode(
+  mode: ExecutionMode,
+  workspaceId?: string,
+): AutonomousRuntimeState {
+  const bucket = getBucket(workspaceId);
+  bucket.executionMode = mode === "live" ? "live" : "demo";
   pushLog(
+    bucket,
     "info",
-    state.executionMode === "live"
-      ? "Chuyển hệ thống sang LIVE MODE — yêu cầu kết nối thật để gửi/xuất bản."
-      : "Chuyển hệ thống sang DEMO MODE — mọi tác vụ chạy mô phỏng an toàn.",
+    bucket.executionMode === "live"
+      ? `Chuyển workspace "${bucket.workspaceId}" sang LIVE MODE — yêu cầu kết nối thật để gửi/xuất bản.`
+      : `Chuyển workspace "${bucket.workspaceId}" sang DEMO MODE — mọi tác vụ chạy mô phỏng an toàn.`,
   );
   persist();
-  return getAutonomousRuntimeStatus();
+  return getAutonomousRuntimeStatus(bucket.workspaceId);
 }
 
+/**
+ * Workspace-isolated queue synchronization.
+ * Updating Workspace A never removes, alters, or touches Workspace B.
+ * Existing protected jobs (published / dispatched / confirmation_pending / processing)
+ * inside the target workspace are always preserved even when `posts` is empty.
+ */
 export function syncCronQueue(payload: {
   cronEnabled?: boolean;
   executionMode?: ExecutionMode;
@@ -860,52 +1225,51 @@ export function syncCronQueue(payload: {
     idempotencyKey?: string;
   }[];
 }): AutonomousRuntimeState {
+  const workspaceId = sanitizeWorkspaceId(payload.workspaceId);
+  const bucket = getBucket(workspaceId);
+
   if (typeof payload.cronEnabled === "boolean") {
-    state.cronEnabled = payload.cronEnabled;
+    bucket.cronEnabled = payload.cronEnabled;
   }
   if (payload.executionMode === "demo" || payload.executionMode === "live") {
-    state.executionMode = payload.executionMode;
+    bucket.executionMode = payload.executionMode;
   }
   if (typeof payload.workspaceTimezone === "string" && payload.workspaceTimezone.trim()) {
-    state.workspaceTimezone = payload.workspaceTimezone.trim().slice(0, 64);
+    bucket.workspaceTimezone = payload.workspaceTimezone.trim().slice(0, 64);
   }
 
   if (typeof payload.outboundWebhookUrl === "string") {
     const cleanUrl = payload.outboundWebhookUrl.trim();
     if (!cleanUrl) {
-      state.outboundWebhookUrl = "";
+      bucket.outboundWebhookUrl = "";
     } else if (isSafeUrlValidator(cleanUrl)) {
-      state.outboundWebhookUrl = cleanUrl.slice(0, 500);
+      bucket.outboundWebhookUrl = cleanUrl.slice(0, 500);
     }
   }
 
   if (typeof payload.shippingWebhookUrl === "string") {
     const cleanShipUrl = payload.shippingWebhookUrl.trim();
     if (!cleanShipUrl) {
-      state.shippingWebhookUrl = "";
+      bucket.shippingWebhookUrl = "";
     } else if (isSafeUrlValidator(cleanShipUrl)) {
-      state.shippingWebhookUrl = cleanShipUrl.slice(0, 500);
+      bucket.shippingWebhookUrl = cleanShipUrl.slice(0, 500);
     }
   }
 
   if (Array.isArray(payload.posts)) {
-    const existingById = new Map(state.jobs.map((j) => [j.id, j]));
+    const existingById = new Map(bucket.jobs.map((j) => [j.id, j]));
+    const includedIds = new Set<string>();
     const nextJobs: CronDispatchJob[] = [];
-    const workspaceId = String(payload.workspaceId || "default").slice(0, 64);
     const ownerId = String(payload.ownerId || "system").slice(0, 64);
     const nowIso = new Date().toISOString();
 
     for (const p of payload.posts.slice(0, MAX_JOBS)) {
       const id = String(p.id || "").slice(0, 80);
-      if (!id) continue;
+      if (!id || includedIds.has(id)) continue;
+      includedIds.add(id);
+
       const prev = existingById.get(id);
-      if (
-        prev &&
-        (prev.status === "published" ||
-          prev.status === "dispatched" ||
-          prev.status === "confirmation_pending" ||
-          prev.status === "processing")
-      ) {
+      if (prev && PROTECTED_SYNC_STATUSES.has(prev.status)) {
         nextJobs.push(prev);
         continue;
       }
@@ -918,7 +1282,7 @@ export function syncCronQueue(payload: {
       nextJobs.push({
         id,
         jobId: id,
-        workspaceId: prev?.workspaceId || workspaceId,
+        workspaceId,
         ownerId: prev?.ownerId || ownerId,
         type: "social_post",
         provider: String(p.platform || "webhook").slice(0, 40),
@@ -927,9 +1291,9 @@ export function syncCronQueue(payload: {
         targetPage: String(p.targetPage || "SocialFlow Page").slice(0, 120),
         platform: String(p.platform || "facebook").slice(0, 40),
         scheduledAt,
-        scheduledAtUtcMs: parseScheduledAtToUtcMs(scheduledAt, state.workspaceTimezone),
+        scheduledAtUtcMs: parseScheduledAtToUtcMs(scheduledAt, bucket.workspaceTimezone),
         status: prev?.status || "queued",
-        executionMode: state.executionMode,
+        executionMode: bucket.executionMode,
         attempts: prev?.attempts || 0,
         retryCount: prev?.retryCount || 0,
         maxAttempts: prev?.maxAttempts || DEFAULT_MAX_ATTEMPTS,
@@ -947,19 +1311,34 @@ export function syncCronQueue(payload: {
         updatedAt: nowIso,
       });
     }
-    state.jobs = nextJobs;
-    pushLog("info", `Đã đồng bộ ${state.jobs.length} tác vụ vào hàng đợi bền vững (${state.executionMode.toUpperCase()}).`);
+
+    // Never silently delete already-dispatched, published, processing, or confirmation_pending jobs
+    // even when client sends an empty or partial sync payload.
+    for (const prev of bucket.jobs) {
+      if (!includedIds.has(prev.id) && PROTECTED_SYNC_STATUSES.has(prev.status)) {
+        nextJobs.push(prev);
+      }
+    }
+
+    bucket.jobs = nextJobs.slice(0, MAX_JOBS);
+    pushLog(
+      bucket,
+      "info",
+      `Đã đồng bộ ${bucket.jobs.length} tác vụ cho workspace "${workspaceId}" (${bucket.executionMode.toUpperCase()}).`,
+    );
   }
 
   persist();
-  return getAutonomousRuntimeStatus();
+  return getAutonomousRuntimeStatus(workspaceId);
 }
 
 export function confirmJobPublished(
   jobId: string,
   payload: { externalPostId: string; externalPostUrl?: string },
+  workspaceId?: string,
 ): CronDispatchJob | null {
-  const job = state.jobs.find((j) => j.id === jobId || j.jobId === jobId);
+  const bucket = getBucket(workspaceId);
+  const job = bucket.jobs.find((j) => j.id === jobId || j.jobId === jobId);
   if (!job) return null;
   const cleanExtId = String(payload.externalPostId || "").trim().slice(0, 120);
   if (!cleanExtId) return null;
@@ -976,14 +1355,20 @@ export function confirmJobPublished(
   job.lastError = undefined;
   job.errorCategory = undefined;
   job.lastOutcome = `Đã xác nhận xuất bản thật từ nền tảng (ID: ${cleanExtId}).`;
-  state.totalPublished += 1;
-  pushLog("success", `[Xác nhận xuất bản thật] "${job.title.slice(0, 44)}" (ID: ${cleanExtId}).`, job.correlationId);
+  bucket.totalPublished += 1;
+  pushLog(
+    bucket,
+    "success",
+    `[Xác nhận xuất bản thật] "${job.title.slice(0, 44)}" (ID: ${cleanExtId}).`,
+    job.correlationId,
+  );
   persist();
   return { ...job };
 }
 
-export function retryJobById(jobId: string): CronDispatchJob | null {
-  const job = state.jobs.find((j) => j.id === jobId || j.jobId === jobId);
+export function retryJobById(jobId: string, workspaceId?: string): CronDispatchJob | null {
+  const bucket = getBucket(workspaceId);
+  const job = bucket.jobs.find((j) => j.id === jobId || j.jobId === jobId);
   if (!job) return null;
   if (job.status === "published" || job.status === "processing") return null;
   job.status = "queued";
@@ -996,13 +1381,14 @@ export function retryJobById(jobId: string): CronDispatchJob | null {
   job.errorCategory = undefined;
   job.lastOutcome = "Đã xếp hàng thử lại thủ công.";
   job.updatedAt = new Date().toISOString();
-  pushLog("info", `[Thử lại thủ công] "${job.title.slice(0, 44)}" → queued.`, job.correlationId);
+  pushLog(bucket, "info", `[Thử lại thủ công] "${job.title.slice(0, 44)}" → queued.`, job.correlationId);
   persist();
   return { ...job };
 }
 
-export function cancelJobById(jobId: string): CronDispatchJob | null {
-  const job = state.jobs.find((j) => j.id === jobId || j.jobId === jobId);
+export function cancelJobById(jobId: string, workspaceId?: string): CronDispatchJob | null {
+  const bucket = getBucket(workspaceId);
+  const job = bucket.jobs.find((j) => j.id === jobId || j.jobId === jobId);
   if (!job) return null;
   if (job.status === "published") return null;
   job.status = "cancelled";
@@ -1011,7 +1397,7 @@ export function cancelJobById(jobId: string): CronDispatchJob | null {
   job.completedAt = new Date().toISOString();
   job.lastOutcome = "Đã hủy tác vụ theo yêu cầu quản trị viên.";
   job.updatedAt = job.completedAt;
-  pushLog("info", `[Đã hủy] "${job.title.slice(0, 44)}".`, job.correlationId);
+  pushLog(bucket, "info", `[Đã hủy] "${job.title.slice(0, 44)}".`, job.correlationId);
   persist();
   return { ...job };
 }
@@ -1020,24 +1406,31 @@ export function listJobsFiltered(filter?: {
   status?: string;
   workspaceId?: string;
 }): CronDispatchJob[] {
-  return state.jobs
-    .filter((job) => {
-      if (filter?.status && filter.status !== "all" && job.status !== filter.status) return false;
-      if (filter?.workspaceId && job.workspaceId !== filter.workspaceId) return false;
-      return true;
-    })
-    .map((j) => ({ ...j }));
+  const buckets = filter?.workspaceId
+    ? [getBucket(filter.workspaceId)]
+    : Object.values(rootState.workspaces);
+
+  const collected: CronDispatchJob[] = [];
+  for (const bucket of buckets) {
+    for (const job of bucket.jobs) {
+      if (filter?.status && filter.status !== "all" && job.status !== filter.status) continue;
+      collected.push({ ...job });
+    }
+  }
+  return collected;
 }
 
 export async function dispatchJobById(
   jobId: string,
   options?: {
+    workspaceId?: string;
     workerId?: string;
     nowMs?: number;
     fetcher?: typeof dispatchOutboundWebhook;
   },
 ): Promise<CronDispatchJob | null> {
-  const job = state.jobs.find((j) => j.id === jobId || j.jobId === jobId);
+  const bucket = getBucket(options?.workspaceId);
+  const job = bucket.jobs.find((j) => j.id === jobId || j.jobId === jobId);
   if (!job) return null;
   await dispatchSingleJob(job, options);
   return { ...job };
@@ -1045,10 +1438,12 @@ export async function dispatchJobById(
 
 export function updateDailyRoutine(payload: {
   id: string;
+  workspaceId?: string;
   enabled?: boolean;
   timeHHMM?: string;
 }): DailyServerRoutine | null {
-  const target = state.dailyRoutines.find((r) => r.id === payload.id);
+  const bucket = getBucket(payload.workspaceId);
+  const target = bucket.dailyRoutines.find((r) => r.id === payload.id);
   if (!target) return null;
   if (typeof payload.enabled === "boolean") {
     target.enabled = payload.enabled;
@@ -1060,6 +1455,7 @@ export function updateDailyRoutine(payload: {
     target.timeHHMM = payload.timeHHMM.trim();
   }
   pushLog(
+    bucket,
     "info",
     `[Đồng hồ 24/7] Cập nhật mốc ${target.timeHHMM} (${target.enabled ? "BẬT" : "TẮT"}): ${target.labelVi}.`,
   );
@@ -1067,24 +1463,30 @@ export function updateDailyRoutine(payload: {
   return { ...target };
 }
 
-export async function triggerDailyRoutineNow(id: string): Promise<DailyServerRoutine | null> {
-  const target = state.dailyRoutines.find((r) => r.id === id);
+export async function triggerDailyRoutineNow(
+  id: string,
+  workspaceId?: string,
+): Promise<DailyServerRoutine | null> {
+  const bucket = getBucket(workspaceId);
+  const target = bucket.dailyRoutines.find((r) => r.id === id);
   if (!target) return null;
-  const { dateIso } = getDateTimePartsInTimezone(new Date(), state.workspaceTimezone);
+  const { dateIso } = getDateTimePartsInTimezone(new Date(), bucket.workspaceTimezone);
   target.lastRunDate = dateIso;
   target.lastRunAt = new Date().toISOString();
   target.runCount += 1;
   pushLog(
-    state.executionMode === "demo" ? "info" : "success",
-    `[${state.executionMode === "demo" ? "DEMO · " : ""}Đồng hồ 24/7 · Chạy tay] ${target.labelVi}.`,
+    bucket,
+    bucket.executionMode === "demo" ? "info" : "success",
+    `[${bucket.executionMode === "demo" ? "DEMO · " : ""}Đồng hồ 24/7 · Chạy tay] ${target.labelVi}.`,
   );
 
   if (
-    state.executionMode === "live" &&
-    state.outboundWebhookUrl &&
-    isSafeUrlValidator(state.outboundWebhookUrl)
+    bucket.executionMode === "live" &&
+    bucket.outboundWebhookUrl &&
+    isSafeUrlValidator(bucket.outboundWebhookUrl)
   ) {
-    void dispatchOutboundWebhook(state.outboundWebhookUrl, `routine.${target.id}`, {
+    void dispatchOutboundWebhook(bucket.outboundWebhookUrl, `routine.${target.id}`, {
+      workspaceId: bucket.workspaceId,
       routineId: target.id,
       timeHHMM: target.timeHHMM,
       label: target.labelVi,
@@ -1100,7 +1502,6 @@ export async function triggerDailyRoutineNow(id: string): Promise<DailyServerRou
 export function verifyInboundWebhookSecret(providedHeader: string | undefined): boolean {
   const configuredSecret = (process.env.INBOUND_WEBHOOK_SECRET || "").trim();
   if (!configuredSecret) {
-    // Allow unconfigured preview/local dev; fail closed if strict production flag is set
     return process.env.REQUIRE_WEBHOOK_SECRET !== "true";
   }
   const incoming = String(providedHeader || "").trim();
@@ -1124,7 +1525,11 @@ export function verifyCronSecret(authorizationHeader: string | undefined): boole
   return crypto.timingSafeEqual(a, b);
 }
 
-export function recordInboundWebhookEvent(raw: Record<string, unknown>): InboundWebhookEvent {
+export function recordInboundWebhookEvent(
+  raw: Record<string, unknown>,
+  workspaceId?: string,
+): InboundWebhookEvent {
+  const bucket = getBucket(workspaceId || (typeof raw.workspaceId === "string" ? raw.workspaceId : undefined));
   const qtyNum = Number(raw.qty);
   const safeQty = Number.isFinite(qtyNum) ? Math.min(2000, Math.max(1, Math.round(qtyNum))) : 5;
   const rawRef = String(raw.refCode || raw.ref || "")
@@ -1158,17 +1563,22 @@ export function recordInboundWebhookEvent(raw: Record<string, unknown>): Inbound
     ingested: false,
   };
 
-  state.inboundEvents.unshift(event);
-  if (state.inboundEvents.length > MAX_EVENTS) state.inboundEvents.length = MAX_EVENTS;
-  pushLog("info", `[Inbound Webhook · ${event.source}] Nhận đơn từ ${event.customerName} (${event.qty}× ${event.sku}).`);
+  bucket.inboundEvents.unshift(event);
+  if (bucket.inboundEvents.length > MAX_EVENTS) bucket.inboundEvents.length = MAX_EVENTS;
+  pushLog(
+    bucket,
+    "info",
+    `[Inbound Webhook · ${event.source}] Nhận đơn từ ${event.customerName} (${event.qty}× ${event.sku}).`,
+  );
   persist();
   return event;
 }
 
-export function markInboundEventsIngested(ids: string[]): number {
+export function markInboundEventsIngested(ids: string[], workspaceId?: string): number {
+  const bucket = getBucket(workspaceId);
   const idSet = new Set(ids.map((i) => String(i)));
   let count = 0;
-  for (const ev of state.inboundEvents) {
+  for (const ev of bucket.inboundEvents) {
     if (idSet.has(ev.id) && !ev.ingested) {
       ev.ingested = true;
       count += 1;
@@ -1179,9 +1589,15 @@ export function markInboundEventsIngested(ids: string[]): number {
 }
 
 /**
- * Bank transfer reconciliation with strict idempotency deduplication by referenceCode/bankRef.
+ * Bank transfer reconciliation with strict per-workspace idempotency deduplication by bankRef.
  */
-export function recordBankPaymentEvent(raw: Record<string, unknown>): BankPaymentEvent {
+export function recordBankPaymentEvent(
+  raw: Record<string, unknown>,
+  workspaceId?: string,
+): BankPaymentEvent {
+  const bucket = getBucket(workspaceId || (typeof raw.workspaceId === "string" ? raw.workspaceId : undefined));
+  const bReg = getBankRefRegistry(bucket.workspaceId);
+
   const rawAmount = Number(raw.transferAmount ?? raw.amount ?? raw.amountVnd ?? 0);
   const safeAmount = Number.isFinite(rawAmount)
     ? Math.min(500_000_000, Math.max(1000, Math.round(rawAmount)))
@@ -1194,9 +1610,9 @@ export function recordBankPaymentEvent(raw: Record<string, unknown>): BankPaymen
     .replace(/[^A-Za-z0-9_-]/g, "")
     .slice(0, 36);
 
-  const existingId = bankRefRegistry.get(bankRef);
+  const existingId = bReg.get(bankRef);
   if (existingId) {
-    const existing = state.bankPayments.find((e) => e.id === existingId);
+    const existing = bucket.bankPayments.find((e) => e.id === existingId);
     if (existing) {
       return { ...existing, duplicate: true };
     }
@@ -1216,10 +1632,11 @@ export function recordBankPaymentEvent(raw: Record<string, unknown>): BankPaymen
     reconciled: false,
   };
 
-  bankRefRegistry.set(bankRef, event.id);
-  state.bankPayments.unshift(event);
-  if (state.bankPayments.length > MAX_EVENTS) state.bankPayments.length = MAX_EVENTS;
+  bReg.set(bankRef, event.id);
+  bucket.bankPayments.unshift(event);
+  if (bucket.bankPayments.length > MAX_EVENTS) bucket.bankPayments.length = MAX_EVENTS;
   pushLog(
+    bucket,
     "success",
     `[Bank Reconciliation · ${bankName}] +${safeAmount.toLocaleString("vi-VN")}đ · ${matchedOrderCode ? `Khớp ${matchedOrderCode}` : "Chờ khớp đơn"} (${bankRef}).`,
   );
@@ -1227,10 +1644,11 @@ export function recordBankPaymentEvent(raw: Record<string, unknown>): BankPaymen
   return event;
 }
 
-export function markBankPaymentsReconciled(ids: string[]): number {
+export function markBankPaymentsReconciled(ids: string[], workspaceId?: string): number {
+  const bucket = getBucket(workspaceId);
   const idSet = new Set(ids.map((i) => String(i)));
   let count = 0;
-  for (const ev of state.bankPayments) {
+  for (const ev of bucket.bankPayments) {
     if (idSet.has(ev.id) && !ev.reconciled) {
       ev.reconciled = true;
       count += 1;
@@ -1241,12 +1659,10 @@ export function markBankPaymentsReconciled(ids: string[]): number {
 }
 
 /**
- * Shipping order dispatch:
- * - Never fabricates fake tracking codes in LIVE mode when no shippingWebhookUrl is configured.
- * - Returns status: "configuration_required" in LIVE mode without webhook.
- * - Marks simulated: true clearly in DEMO mode.
+ * Shipping order dispatch scoped to workspace.
  */
 export async function dispatchShippingOrder(payload: {
+  workspaceId?: string;
   orderCode: string;
   carrier: string;
   customerName: string;
@@ -1263,6 +1679,7 @@ export async function dispatchShippingOrder(payload: {
   message: string;
   event: ShippingStatusEvent | null;
 }> {
+  const bucket = getBucket(payload.workspaceId);
   const safeCarrier: ShippingCarrier = ALLOWED_CARRIERS.has(payload.carrier as ShippingCarrier)
     ? (payload.carrier as ShippingCarrier)
     : "GHTK";
@@ -1272,8 +1689,9 @@ export async function dispatchShippingOrder(payload: {
     .slice(0, 36);
   const prefix = safeCarrier === "ViettelPost" ? "VTP" : safeCarrier;
 
-  if (state.shippingWebhookUrl && isSafeUrlValidator(state.shippingWebhookUrl)) {
-    const res = await dispatchOutboundWebhook(state.shippingWebhookUrl, "shipping.create_order", {
+  if (bucket.shippingWebhookUrl && isSafeUrlValidator(bucket.shippingWebhookUrl)) {
+    const res = await dispatchOutboundWebhook(bucket.shippingWebhookUrl, "shipping.create_order", {
+      workspaceId: bucket.workspaceId,
       carrier: safeCarrier,
       orderCode: cleanOrderCode,
       customerName: String(payload.customerName || "").slice(0, 100),
@@ -1283,7 +1701,7 @@ export async function dispatchShippingOrder(payload: {
       weightGrams: Math.max(100, Math.round(Number(payload.weightGrams) || 500)),
     });
     if (!res.ok) {
-      pushLog("error", `[Vận đơn ${safeCarrier}] Lỗi gửi ${cleanOrderCode} (HTTP ${res.status}).`);
+      pushLog(bucket, "error", `[Vận đơn ${safeCarrier}] Lỗi gửi ${cleanOrderCode} (HTTP ${res.status}).`);
       return {
         status: "failed",
         carrier: safeCarrier,
@@ -1312,9 +1730,9 @@ export async function dispatchShippingOrder(payload: {
       ingested: true,
       simulated: false,
     };
-    state.shippingEvents.unshift(event);
-    if (state.shippingEvents.length > MAX_EVENTS) state.shippingEvents.length = MAX_EVENTS;
-    pushLog("success", `[Vận đơn ${safeCarrier}] ${cleanOrderCode} → ${event.trackingCode}.`);
+    bucket.shippingEvents.unshift(event);
+    if (bucket.shippingEvents.length > MAX_EVENTS) bucket.shippingEvents.length = MAX_EVENTS;
+    pushLog(bucket, "success", `[Vận đơn ${safeCarrier}] ${cleanOrderCode} → ${event.trackingCode}.`);
     persist();
     return {
       status: "dispatched",
@@ -1327,8 +1745,8 @@ export async function dispatchShippingOrder(payload: {
     };
   }
 
-  if (state.executionMode === "live") {
-    pushLog("warn", `[Vận đơn · Cần cấu hình] ${cleanOrderCode} chưa có URL webhook ${safeCarrier}.`);
+  if (bucket.executionMode === "live") {
+    pushLog(bucket, "warn", `[Vận đơn · Cần cấu hình] ${cleanOrderCode} chưa có URL webhook ${safeCarrier}.`);
     return {
       status: "configuration_required",
       carrier: safeCarrier,
@@ -1352,9 +1770,9 @@ export async function dispatchShippingOrder(payload: {
     ingested: true,
     simulated: true,
   };
-  state.shippingEvents.unshift(event);
-  if (state.shippingEvents.length > MAX_EVENTS) state.shippingEvents.length = MAX_EVENTS;
-  pushLog("info", `[DEMO · Vận đơn] ${cleanOrderCode} → ${demoCode}.`);
+  bucket.shippingEvents.unshift(event);
+  if (bucket.shippingEvents.length > MAX_EVENTS) bucket.shippingEvents.length = MAX_EVENTS;
+  pushLog(bucket, "info", `[DEMO · Vận đơn] ${cleanOrderCode} → ${demoCode}.`);
   persist();
   return {
     status: "simulated",
@@ -1367,7 +1785,13 @@ export async function dispatchShippingOrder(payload: {
   };
 }
 
-export function recordShippingStatusWebhook(raw: Record<string, unknown>): ShippingStatusEvent & { duplicate?: boolean } {
+export function recordShippingStatusWebhook(
+  raw: Record<string, unknown>,
+  workspaceId?: string,
+): ShippingStatusEvent & { duplicate?: boolean } {
+  const bucket = getBucket(workspaceId || (typeof raw.workspaceId === "string" ? raw.workspaceId : undefined));
+  const sReg = getShippingCallbackRegistry(bucket.workspaceId);
+
   const carrierRaw = String(raw.carrier || "GHTK");
   const safeCarrier: ShippingCarrier = ALLOWED_CARRIERS.has(carrierRaw as ShippingCarrier)
     ? (carrierRaw as ShippingCarrier)
@@ -1390,9 +1814,9 @@ export function recordShippingStatusWebhook(raw: Record<string, unknown>): Shipp
     .slice(0, 36);
 
   const dedupKey = `${safeCarrier}:${trackingCode}:${orderCode}:${nextStatus}`;
-  const prevId = shippingCallbackRegistry.get(dedupKey);
+  const prevId = sReg.get(dedupKey);
   if (prevId) {
-    const existing = state.shippingEvents.find((e) => e.id === prevId);
+    const existing = bucket.shippingEvents.find((e) => e.id === prevId);
     if (existing) {
       return { ...existing, duplicate: true };
     }
@@ -1410,18 +1834,23 @@ export function recordShippingStatusWebhook(raw: Record<string, unknown>): Shipp
     simulated: false,
   };
 
-  shippingCallbackRegistry.set(dedupKey, event.id);
-  state.shippingEvents.unshift(event);
-  if (state.shippingEvents.length > MAX_EVENTS) state.shippingEvents.length = MAX_EVENTS;
-  pushLog("success", `[Webhook Ship · ${safeCarrier}] Đơn ${orderCode || trackingCode} → ${nextStatus.toUpperCase()}.`);
+  sReg.set(dedupKey, event.id);
+  bucket.shippingEvents.unshift(event);
+  if (bucket.shippingEvents.length > MAX_EVENTS) bucket.shippingEvents.length = MAX_EVENTS;
+  pushLog(
+    bucket,
+    "success",
+    `[Webhook Ship · ${safeCarrier}] Đơn ${orderCode || trackingCode} → ${nextStatus.toUpperCase()}.`,
+  );
   persist();
   return event;
 }
 
-export function markShippingEventsIngested(ids: string[]): number {
+export function markShippingEventsIngested(ids: string[], workspaceId?: string): number {
+  const bucket = getBucket(workspaceId);
   const idSet = new Set(ids.map((i) => String(i)));
   let count = 0;
-  for (const ev of state.shippingEvents) {
+  for (const ev of bucket.shippingEvents) {
     if (idSet.has(ev.id) && !ev.ingested) {
       ev.ingested = true;
       count += 1;
@@ -1431,34 +1860,46 @@ export function markShippingEventsIngested(ids: string[]): number {
   return count;
 }
 
-export function getAutonomousRuntimeStatus(): AutonomousRuntimeState {
+export function getAutonomousRuntimeStatus(workspaceId?: string): AutonomousRuntimeState {
+  const bucket = getBucket(workspaceId);
+  const schedulerHealth = getSchedulerHealth({ workspaceId: bucket.workspaceId });
   return {
-    executionMode: state.executionMode,
-    workspaceTimezone: state.workspaceTimezone,
-    cronEnabled: state.cronEnabled,
-    outboundWebhookUrl: state.outboundWebhookUrl,
-    shippingWebhookUrl: state.shippingWebhookUrl,
-    lastSweepAt: state.lastSweepAt,
-    lastSuccessfulCronAt: state.lastSuccessfulCronAt,
-    totalDispatched: state.totalDispatched,
-    totalPublished: state.totalPublished,
-    totalSimulated: state.totalSimulated,
-    totalRetries: state.totalRetries,
-    jobs: state.jobs.map((j) => ({ ...j })),
-    logs: [...state.logs],
-    inboundEvents: [...state.inboundEvents],
-    bankPayments: [...state.bankPayments],
-    shippingEvents: [...state.shippingEvents],
-    dailyRoutines: state.dailyRoutines.map((r) => ({ ...r })),
-    jobSummary: summarizeJobStatuses(state.jobs),
-    persistence: queueStore.getStatus(),
+    workspaceId: bucket.workspaceId,
+    executionMode: bucket.executionMode,
+    workspaceTimezone: bucket.workspaceTimezone,
+    cronEnabled: bucket.cronEnabled,
+    outboundWebhookUrl: bucket.outboundWebhookUrl,
+    shippingWebhookUrl: bucket.shippingWebhookUrl,
+    lastSweepAt: bucket.lastSweepAt,
+    lastSuccessfulCronAt: bucket.lastSuccessfulCronAt,
+    totalDispatched: bucket.totalDispatched,
+    totalPublished: bucket.totalPublished,
+    totalSimulated: bucket.totalSimulated,
+    totalRetries: bucket.totalRetries,
+    jobs: bucket.jobs.map((j) => ({ ...j })),
+    logs: [...bucket.logs],
+    inboundEvents: [...bucket.inboundEvents],
+    bankPayments: [...bucket.bankPayments],
+    shippingEvents: [...bucket.shippingEvents],
+    dailyRoutines: bucket.dailyRoutines.map((r) => ({ ...r })),
+    jobSummary: summarizeJobStatuses(bucket.jobs),
+    persistence: schedulerHealth.queueStorage,
+    schedulerHealth,
   };
 }
 
-export function resetAutonomousRuntimeForTest(options?: { executionMode?: ExecutionMode }): void {
-  queueStore = new DurableQueueStore<PersistedRuntimeSnapshot>({ disableDisk: true });
-  state = createDefaultSnapshot();
-  if (options?.executionMode) state.executionMode = options.executionMode;
-  bankRefRegistry.clear();
-  shippingCallbackRegistry.clear();
+export function resetAutonomousRuntimeForTest(options?: {
+  executionMode?: ExecutionMode;
+  repository?: QueueRepository<PersistedMultiWorkspaceSnapshot>;
+}): void {
+  queueRepository = options?.repository ?? new MemoryQueueRepository<PersistedMultiWorkspaceSnapshot>("test");
+  workerStopped = false;
+  rootState = options?.repository ? hydrateState(queueRepository) : createDefaultMultiSnapshot();
+  if (!options?.repository) {
+    bankRefRegistries.clear();
+    shippingCallbackRegistries.clear();
+  }
+  if (options?.executionMode) {
+    getBucket(DEFAULT_WORKSPACE_ID).executionMode = options.executionMode;
+  }
 }

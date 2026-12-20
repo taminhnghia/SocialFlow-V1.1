@@ -489,3 +489,473 @@ test("DurableQueueStore persists queue across instance restart and reports memor
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+// =====================================================================
+// V1.2.1 CRITICAL STABILITY PATCH — REGRESSION TESTS (P0.2 / P0.3 / P0.4)
+// =====================================================================
+
+test("V1.2.1 P0.2-1: Workspace A creates job-A and Workspace B creates job-B; both remain intact", () => {
+  resetAutonomousRuntimeForTest({ executionMode: "demo" });
+  const nowIso = new Date().toISOString();
+
+  syncCronQueue({
+    workspaceId: "ws-alpha",
+    posts: [
+      {
+        id: "job-A",
+        title: "Alpha Post",
+        content: "Alpha body",
+        targetPage: "Alpha Page",
+        platform: "facebook",
+        scheduledAt: nowIso,
+        status: "scheduled",
+      },
+    ],
+  });
+
+  syncCronQueue({
+    workspaceId: "ws-beta",
+    posts: [
+      {
+        id: "job-B",
+        title: "Beta Post",
+        content: "Beta body",
+        targetPage: "Beta Page",
+        platform: "tiktok",
+        scheduledAt: nowIso,
+        status: "scheduled",
+      },
+    ],
+  });
+
+  const wsA = getAutonomousRuntimeStatus("ws-alpha");
+  const wsB = getAutonomousRuntimeStatus("ws-beta");
+  assert.deepEqual(wsA.jobs.map((j) => j.id), ["job-A"]);
+  assert.deepEqual(wsB.jobs.map((j) => j.id), ["job-B"]);
+  assert.equal(wsA.jobs[0].workspaceId, "ws-alpha");
+  assert.equal(wsB.jobs[0].workspaceId, "ws-beta");
+});
+
+test("V1.2.1 P0.2-2: Workspace A and B can reuse the exact same jobId independently", async () => {
+  resetAutonomousRuntimeForTest({ executionMode: "demo" });
+  const pastIso = new Date(Date.now() - 60_000).toISOString();
+
+  syncCronQueue({
+    workspaceId: "ws-a",
+    posts: [
+      {
+        id: "shared-id-1",
+        title: "Title For A",
+        content: "Body A",
+        targetPage: "Page A",
+        platform: "facebook",
+        scheduledAt: pastIso,
+        status: "scheduled",
+      },
+    ],
+  });
+
+  syncCronQueue({
+    workspaceId: "ws-b",
+    posts: [
+      {
+        id: "shared-id-1",
+        title: "Title For B",
+        content: "Body B",
+        targetPage: "Page B",
+        platform: "zalo",
+        scheduledAt: pastIso,
+        status: "scheduled",
+      },
+    ],
+  });
+
+  // Sweep only workspace A; workspace B's identically named job must stay queued.
+  await runCronSweep({ workspaceId: "ws-a" });
+  const aJob = getAutonomousRuntimeStatus("ws-a").jobs.find((j) => j.id === "shared-id-1");
+  const bJob = getAutonomousRuntimeStatus("ws-b").jobs.find((j) => j.id === "shared-id-1");
+  assert.equal(aJob?.title, "Title For A");
+  assert.equal(aJob?.status, "simulated");
+  assert.equal(bJob?.title, "Title For B");
+  assert.equal(bJob?.status, "queued");
+});
+
+test("V1.2.1 P0.2-3: Workspace A syncing empty list does not delete Workspace B or protected jobs", async () => {
+  resetAutonomousRuntimeForTest({ executionMode: "live" });
+  registerSafeUrlValidator(allowHttpsExample);
+  const pastIso = new Date(Date.now() - 60_000).toISOString();
+
+  syncCronQueue({
+    workspaceId: "ws-a",
+    executionMode: "live",
+    outboundWebhookUrl: "https://example.com/hook-a",
+    posts: [
+      {
+        id: "job-a-protected",
+        title: "Protected Job A",
+        content: "Body",
+        targetPage: "Page A",
+        platform: "facebook",
+        scheduledAt: pastIso,
+        status: "scheduled",
+      },
+    ],
+  });
+  await dispatchJobById("job-a-protected", {
+    workspaceId: "ws-a",
+    fetcher: async () => ({
+      ok: true,
+      status: 202,
+      retryAfterHeader: null,
+      body: { accepted: true },
+      timedOut: false,
+    }),
+  });
+
+  syncCronQueue({
+    workspaceId: "ws-b",
+    posts: [
+      {
+        id: "job-b-keep",
+        title: "Keep Me",
+        content: "Body",
+        targetPage: "Page B",
+        platform: "facebook",
+        scheduledAt: pastIso,
+        status: "scheduled",
+      },
+    ],
+  });
+
+  // Workspace A sends empty posts array
+  syncCronQueue({ workspaceId: "ws-a", posts: [] });
+
+  assert.equal(getAutonomousRuntimeStatus("ws-b").jobs.length, 1);
+  assert.equal(getAutonomousRuntimeStatus("ws-b").jobs[0].id, "job-b-keep");
+  assert.equal(getAutonomousRuntimeStatus("ws-a").jobs.length, 1);
+  assert.equal(getAutonomousRuntimeStatus("ws-a").jobs[0].status, "dispatched");
+});
+
+test("V1.2.1 P0.2-4: Changing settings in Workspace A does not affect Workspace B", async () => {
+  resetAutonomousRuntimeForTest({ executionMode: "demo" });
+  registerSafeUrlValidator(allowHttpsExample);
+  const { setExecutionMode } = await import("../server/autonomousRuntime");
+
+  syncCronQueue({
+    workspaceId: "ws-a",
+    cronEnabled: false,
+    outboundWebhookUrl: "https://example.com/only-a",
+    posts: [],
+  });
+  setExecutionMode("live", "ws-a");
+
+  const statusA = getAutonomousRuntimeStatus("ws-a");
+  const statusB = getAutonomousRuntimeStatus("ws-beta-fresh");
+  assert.equal(statusA.executionMode, "live");
+  assert.equal(statusA.cronEnabled, false);
+  assert.equal(statusA.outboundWebhookUrl, "https://example.com/only-a");
+
+  assert.equal(statusB.executionMode, "demo");
+  assert.equal(statusB.cronEnabled, true);
+  assert.equal(statusB.outboundWebhookUrl, "");
+});
+
+test("V1.2.1 P0.2-5: Parallel sweep across multiple workspaces preserves strict isolation", async () => {
+  resetAutonomousRuntimeForTest({ executionMode: "demo" });
+  const pastIso = new Date(Date.now() - 60_000).toISOString();
+
+  syncCronQueue({
+    workspaceId: "ws-p1",
+    executionMode: "demo",
+    posts: [
+      {
+        id: "p-job",
+        title: "P1 Job",
+        content: "Body",
+        targetPage: "Page 1",
+        platform: "facebook",
+        scheduledAt: pastIso,
+        status: "scheduled",
+      },
+    ],
+  });
+  syncCronQueue({
+    workspaceId: "ws-p2",
+    executionMode: "live",
+    outboundWebhookUrl: "",
+    posts: [
+      {
+        id: "p-job",
+        title: "P2 Job",
+        content: "Body",
+        targetPage: "Page 2",
+        platform: "facebook",
+        scheduledAt: pastIso,
+        status: "scheduled",
+      },
+    ],
+  });
+
+  await Promise.all([
+    runCronSweep({ workspaceId: "ws-p1" }),
+    runCronSweep({ workspaceId: "ws-p2" }),
+  ]);
+
+  const p1 = getAutonomousRuntimeStatus("ws-p1");
+  const p2 = getAutonomousRuntimeStatus("ws-p2");
+  assert.equal(p1.jobs[0].status, "simulated");
+  assert.equal(p1.totalSimulated, 1);
+  assert.equal(p2.jobs[0].status, "configuration_required");
+  assert.equal(p2.totalSimulated, 0);
+});
+
+test("V1.2.1 P0.2-6: Worker restart via FileQueueRepository reloads all workspaces & migrates legacy v2 snapshot", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const { FileQueueRepository } = await import("../server/persistence/queueRepository");
+  const { configureQueueRepository } = await import("../server/autonomousRuntime");
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "sf-v121-ws-"));
+  const filePath = path.join(tmpDir, "runtime-v3.json");
+  try {
+    const repo1 = new FileQueueRepository<import("../server/autonomousRuntime").PersistedMultiWorkspaceSnapshot>({
+      filePath,
+    });
+    resetAutonomousRuntimeForTest({ repository: repo1 });
+    const nowIso = new Date().toISOString();
+
+    syncCronQueue({
+      workspaceId: "ws-one",
+      executionMode: "live",
+      posts: [
+        {
+          id: "j-one",
+          title: "WS One Job",
+          content: "Body",
+          targetPage: "Page One",
+          platform: "facebook",
+          scheduledAt: nowIso,
+          status: "scheduled",
+        },
+      ],
+    });
+    syncCronQueue({
+      workspaceId: "ws-two",
+      executionMode: "demo",
+      posts: [
+        {
+          id: "j-two",
+          title: "WS Two Job",
+          content: "Body",
+          targetPage: "Page Two",
+          platform: "zalo",
+          scheduledAt: nowIso,
+          status: "scheduled",
+        },
+      ],
+    });
+
+    // Simulate process restart with a fresh FileQueueRepository pointing at the same file
+    const repo2 = new FileQueueRepository<import("../server/autonomousRuntime").PersistedMultiWorkspaceSnapshot>({
+      filePath,
+    });
+    configureQueueRepository(repo2);
+
+    const r1 = getAutonomousRuntimeStatus("ws-one");
+    const r2 = getAutonomousRuntimeStatus("ws-two");
+    assert.equal(r1.executionMode, "live");
+    assert.equal(r1.jobs[0].id, "j-one");
+    assert.equal(r2.executionMode, "demo");
+    assert.equal(r2.jobs[0].id, "j-two");
+
+    // Verify legacy schemaVersion 2 migration into schemaVersion 3
+    const legacyPath = path.join(tmpDir, "legacy-v2.json");
+    fs.writeFileSync(
+      legacyPath,
+      JSON.stringify({
+        schemaVersion: 2,
+        executionMode: "demo",
+        workspaceTimezone: "Asia/Ho_Chi_Minh",
+        cronEnabled: true,
+        jobs: [
+          {
+            id: "legacy-job-1",
+            jobId: "legacy-job-1",
+            workspaceId: "legacy-ws",
+            ownerId: "u1",
+            title: "Legacy Job",
+            content: "Body",
+            targetPage: "Legacy Page",
+            platform: "facebook",
+            scheduledAt: nowIso,
+            status: "queued",
+            executionMode: "demo",
+            attempts: 0,
+            retryCount: 0,
+            maxAttempts: 4,
+            idempotencyKey: "legacy:1",
+            correlationId: "corr-1",
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          },
+        ],
+      }),
+      "utf8",
+    );
+    const legacyRepo = new FileQueueRepository<import("../server/autonomousRuntime").PersistedMultiWorkspaceSnapshot>({
+      filePath: legacyPath,
+    });
+    configureQueueRepository(legacyRepo);
+    const migrated = getAutonomousRuntimeStatus("legacy-ws");
+    assert.equal(migrated.jobs.length, 1);
+    assert.equal(migrated.jobs[0].id, "legacy-job-1");
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+    resetAutonomousRuntimeForTest({ executionMode: "demo" });
+  }
+});
+
+test("V1.2.1 P0.3: FirestoreQueueRepository refuses silent RAM fallback and enforces atomic dual-worker claims", async () => {
+  const {
+    FirestoreQueueRepository,
+    resolveDefaultQueueRepository,
+  } = await import("../server/persistence/queueRepository");
+
+  // 1. Unconfigured client MUST report configuration_required, never durable RAM
+  const unconfigured = new FirestoreQueueRepository(null);
+  assert.equal(unconfigured.getStatus().backend, "configuration_required");
+  assert.equal(unconfigured.getStatus().durable, false);
+  assert.equal(unconfigured.getStatus().configurationRequired, true);
+  assert.equal(unconfigured.saveAll({}), false);
+
+  const prevNodeEnv = process.env.NODE_ENV;
+  const prevReqDurable = process.env.REQUIRE_DURABLE_QUEUE;
+  process.env.NODE_ENV = "production";
+  process.env.REQUIRE_DURABLE_QUEUE = "true";
+  const resolved = resolveDefaultQueueRepository();
+  assert.equal(resolved.getStatus().backend, "configuration_required");
+  assert.equal(resolved.getStatus().durable, false);
+  process.env.NODE_ENV = prevNodeEnv;
+  process.env.REQUIRE_DURABLE_QUEUE = prevReqDurable;
+
+  // 2. Dual-worker transactional claim contract test (shared mock transactional Firestore store)
+  const store = new Map<string, Record<string, unknown>>();
+  let txChain = Promise.resolve();
+  const mockClient: import("../server/persistence/queueRepository").FirestoreTransactionClient = {
+    async runTransaction(fn) {
+      const run = txChain.then(async () => {
+        const staging = new Map<string, Record<string, unknown>>();
+        const tx: import("../server/persistence/queueRepository").FirestoreTransactionHandle = {
+          async get(docPath) {
+            const val = staging.get(docPath) ?? store.get(docPath);
+            return val ? (JSON.parse(JSON.stringify(val)) as Record<string, unknown>) : null;
+          },
+          set(docPath, data) {
+            staging.set(docPath, JSON.parse(JSON.stringify(data)) as Record<string, unknown>);
+          },
+        };
+        const out = await fn(tx);
+        for (const [k, v] of staging.entries()) {
+          store.set(k, v);
+        }
+        return out;
+      });
+      txChain = run.then(
+        () => undefined,
+        () => undefined,
+      );
+      return run;
+    },
+    async getDoc(docPath) {
+      const val = store.get(docPath);
+      return val ? (JSON.parse(JSON.stringify(val)) as Record<string, unknown>) : null;
+    },
+    async setDoc(docPath, data) {
+      store.set(docPath, JSON.parse(JSON.stringify(data)) as Record<string, unknown>);
+    },
+    async listDocs(collectionPath) {
+      const out: Array<{ id: string; data: Record<string, unknown> }> = [];
+      for (const [k, v] of store.entries()) {
+        if (k.startsWith(`${collectionPath}/`)) {
+          out.push({ id: k.slice(collectionPath.length + 1), data: v });
+        }
+      }
+      return out;
+    },
+  };
+
+  const workerA = new FirestoreQueueRepository(mockClient);
+  const workerB = new FirestoreQueueRepository(mockClient);
+  assert.equal(workerA.getStatus().backend, "firestore");
+  assert.equal(workerA.getStatus().durable, true);
+
+  await workerA.saveJob("ws-1", {
+    id: "j-tx",
+    jobId: "j-tx",
+    workspaceId: "ws-1",
+    status: "queued",
+    updatedAt: new Date().toISOString(),
+  });
+
+  const t0 = Date.now();
+  const [claimA, claimB] = await Promise.all([
+    workerA.claimJobAtomic({ workspaceId: "ws-1", jobId: "j-tx", workerId: "wA", nowMs: t0, leaseMs: 30_000 }),
+    workerB.claimJobAtomic({ workspaceId: "ws-1", jobId: "j-tx", workerId: "wB", nowMs: t0, leaseMs: 30_000 }),
+  ]);
+  const winners = [claimA, claimB].filter((c) => c.claimed);
+  assert.equal(winners.length, 1);
+
+  // Expired lease recovery
+  const recovered = await workerB.claimJobAtomic({
+    workspaceId: "ws-1",
+    jobId: "j-tx",
+    workerId: "wB-recovery",
+    nowMs: t0 + 45_000,
+    leaseMs: 30_000,
+  });
+  assert.equal(recovered.claimed, true);
+  assert.equal(recovered.job?.workerId, "wB-recovery");
+
+  // Cold-start instance reads persisted state cleanly
+  const workerCold = new FirestoreQueueRepository(mockClient);
+  const persisted = await workerCold.getJob("ws-1", "j-tx");
+  assert.equal(persisted?.workerId, "wB-recovery");
+  assert.equal(persisted?.workspaceId, "ws-1");
+});
+
+test("V1.2.1 P0.4: Scheduler health tracks overdue jobs, delay, and Vercel daily cron warning", async () => {
+  const { getSchedulerHealth } = await import("../server/autonomousRuntime");
+  resetAutonomousRuntimeForTest({ executionMode: "demo" });
+
+  const tenMinAgoMs = Date.now() - 10 * 60_000;
+  syncCronQueue({
+    workspaceId: "ws-health",
+    posts: [
+      {
+        id: "overdue-1",
+        title: "Overdue Post",
+        content: "Body",
+        targetPage: "Page",
+        platform: "facebook",
+        scheduledAt: new Date(tenMinAgoMs).toISOString(),
+        status: "scheduled",
+      },
+    ],
+  });
+
+  const health = getSchedulerHealth({ workspaceId: "ws-health", nowMs: tenMinAgoMs + 10 * 60_000 });
+  assert.equal(health.overdueJobs, 1);
+  assert.ok(health.schedulerDelayMs !== null && health.schedulerDelayMs >= 9 * 60_000);
+  assert.equal(health.workerHealth, "degraded");
+  assert.ok(health.nextExpectedExecution !== null);
+
+  const prevVercel = process.env.VERCEL;
+  process.env.VERCEL = "1";
+  const vercelHealth = getSchedulerHealth({ workspaceId: "ws-health" });
+  assert.equal(vercelHealth.schedulerMode, "vercel-cron-daily");
+  assert.equal(vercelHealth.workerHealth, "degraded");
+  assert.ok(vercelHealth.warning?.includes("0 1 * * *"));
+  process.env.VERCEL = prevVercel;
+});
+

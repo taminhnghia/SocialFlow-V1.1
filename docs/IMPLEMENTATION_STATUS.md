@@ -14,3 +14,14 @@ Updated: 2026-12-19
 | Phase 7 | Official Social Platform Capability Matrix | PARTIAL | `src/utils/socialCapabilities.ts`, `GET /api/social/capabilities`. Live OAuth / App Review credentials for Meta, TikTok, YouTube, Zalo OA are not configured in this environment. |
 | Phase 8 | Automated Tests, CI & Documentation | DONE | `tests/v12.test.ts` (14/14 passing), `.github/workflows/ci.yml`, `package.json` `test` & `lint` scripts, `docs/*.md`, `README.md`, `CHANGELOG.md` |
 | Phase 9 | Final Build, Smoke Test & Readiness Report | DONE | `compile_applet` PASS, `lint_applet` PASS, `npm run test` 14/14 PASS, live `curl` checks on `/api/health`, `/api/system/health`, `/api/social/capabilities`, `/api/automation/jobs`, `/api/webhooks/shipping-dispatch` PASS |
+
+## V1.2.1 Critical Stability Patch (`1.2.1-rc.1`)
+
+| Item | Title | Status | Evidence |
+| --- | --- | --- | --- |
+| P0.1 | Fix Production Server Startup & Graceful Shutdown | DONE | `"start": "tsx server.ts"` in `package.json`; `SIGTERM`/`SIGINT` graceful shutdown verified on direct `tsx server.ts` (`exit 0`, HTTP `200`). |
+| P0.2 | Fix Multi-Workspace Queue Isolation | DONE | `server/autonomousRuntime.ts` rewritten to `schemaVersion: 3` workspace buckets + legacy `v2` migration; `AutonomousOpsTab.tsx` fixed `dispatched` → `published` bug and sends `x-workspace-id`; 6/6 multi-workspace regression tests PASS. |
+| P0.3 | Real Persistent Queue (`QueueRepository`) | PARTIAL | `server/persistence/queueRepository.ts` (`MemoryQueueRepository`, `FileQueueRepository`, `FirestoreQueueRepository`) refuses silent RAM fallback (`configuration_required`). Real Firebase Emulator test **BLOCKED** (no Java in container); real `firebase-admin` IAM activation **BLOCKED** pending project ownership confirmation. |
+| P0.4 | Scheduler Reliability & Telemetry | DONE | `getSchedulerHealth()` reports `lastCronExecution`, `lastSuccessfulExecution`, `nextExpectedExecution`, `overdueJobs`, `schedulerDelayMs`, `workerHealth`, `schedulerMode`, and honest warnings in `/api/system/health` & `SystemHealthPanel.tsx`. Workflow ticker guarded on serverless. Live Vercel external cron **NOT RUN**. |
+| P1 | Regression Tests & Docs | DONE | `tests/v12.test.ts` **23/23 PASS** (`typecheck`, `lint`, `build` PASS). Added `docs/V1.2.1_TEST_REPORT.md`, `docs/QUEUE_ARCHITECTURE.md`, `docs/SCHEDULER_DEPLOYMENT.md`. |
+
