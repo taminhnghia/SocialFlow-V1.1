@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { Suspense, lazy, useState } from "react";
 import {
   Area,
   AreaChart,
@@ -60,7 +60,13 @@ interface OverviewViewProps {
   onOpenWarRoom?: () => void;
 }
 
-type OverviewTab = "summary" | "tools" | "alerts";
+const V13GrowthHubView = lazy(() =>
+  import("../features/dashboard/V13GrowthHubView").then((m) => ({
+    default: m.V13GrowthHubView,
+  })),
+);
+
+type OverviewTab = "summary" | "growth-v13" | "tools" | "alerts";
 
 function countDueReorders(): number {
   if (typeof window === "undefined") return 2;
@@ -282,6 +288,10 @@ export function OverviewView({
           {
             id: "summary" as const,
             label: lang === "vi" ? "Hiệu suất & Kênh" : "Performance & Channels",
+          },
+          {
+            id: "growth-v13" as const,
+            label: lang === "vi" ? "Growth Hub V1.3" : "V1.3 Growth Hub",
           },
           {
             id: "tools" as const,
@@ -894,6 +904,19 @@ export function OverviewView({
             )}
           </section>
         </div>
+      )}
+      {overviewTab === "growth-v13" && (
+        <Suspense
+          fallback={
+            <div className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-500">
+              {lang === "vi" ? "Đang tải SocialFlow V1.3 Growth Hub..." : "Loading V1.3 Growth Hub..."}
+            </div>
+          }
+        >
+          <V13GrowthHubView
+            onJumpSection={(target) => onDeepJump(target as NavSection)}
+          />
+        </Suspense>
       )}
     </div>
   );

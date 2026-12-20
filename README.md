@@ -1,11 +1,11 @@
-# SocialFlow V1.2
+# SocialFlow V1.3 (`1.3.0-rc.1`)
 
-Nền tảng quản trị nội dung AI, tự động hóa đa kênh, CRM, đơn hàng, vận chuyển, đối soát thanh toán và báo cáo điều hành.
+Nền tảng quản trị nội dung AI, bán hàng đa kênh, Social Connect Hub, Unified Inbox, AI Sales Assistant, Knowledge Base, CRM Customer 360, Workflow Automation, Revenue Attribution và Coffee Business Suite.
 
 ## Kiến trúc hiện tại
 - **Frontend**: React 19, TypeScript 7, Vite 8, Tailwind CSS 4, PWA (`vite-plugin-pwa`).
-- **Backend**: Node.js 22 + Express 4 (`server.ts`) & Vercel Serverless entry (`api/index.ts`).
-- **Database / Auth**: Firebase Authentication & Cloud Firestore (`ai-studio-71000a06-0271-4576-b40e-285fb49b3f03`), cùng bộ lưu trữ hàng đợi `data/socialflow-runtime.json` (`file-atomic` trên Node server, tự chuyển sang `memory-ephemeral` trên serverless).
+- **Backend**: Node.js 22 + Express 4 (`server.ts`, `/api/v13/*`) & Vercel Serverless entry (`api/index.ts`).
+- **Database / Auth**: Firebase Authentication & Cloud Firestore (client SDK + opt-in server-side `firebase-admin` ADC), `FileQueueRepository` atomic JSON persistence trên Node.js server.
 - **AI Engine**: Hỗ trợ `auto | gemini | local` với `@google/genai` và engine nội bộ.
 
 ## Cài đặt & Chạy local
@@ -19,17 +19,16 @@ npm run dev
 ```bash
 npm run typecheck
 npm run lint
-npm run test
+npm test
+npm run test:v13
+npm run test:integration
+npm run test:smoke
+npm run test:e2e
 npm run build
 ```
 
-## Tài liệu vận hành
-- `docs/PROJECT_AUDIT.md` — Kiểm toán baseline V1.1.
-- `docs/UPGRADE_PLAN.md` — Kế hoạch nâng cấp V1.2.
-- `docs/IMPLEMENTATION_STATUS.md` — Tiến độ từng phase.
-- `docs/FINAL_ACCEPTANCE_REPORT.md` — Báo cáo nghiệm thu độc lập QA / Release Manager.
-- `docs/ARCHITECTURE.md` — Kiến trúc chi tiết.
-- `docs/SETUP.md` — Hướng dẫn biến môi trường, cron ngoài và triển khai.
-- `docs/KNOWN_LIMITATIONS.md` — Giới hạn hiện tại và các cấu hình còn thiếu.
-- `docs/TEST_REPORT.md` — Kết quả test tự động.
-- `docs/PRODUCTION_CHECKLIST.md` — Checklist trước khi mở LIVE production.
+## Tài liệu vận hành V1.3
+- `docs/V13_BASELINE_AUDIT.md`, `docs/V13_IMPLEMENTATION_PLAN.md`, `docs/V13_PROGRESS.md`
+- `docs/V13_ARCHITECTURE.md`, `docs/V13_FEATURE_MATRIX.md`, `docs/SOCIAL_PROVIDER_SETUP.md`
+- `docs/V13_TEST_REPORT.md`, `docs/V13_PRODUCTION_CHECKLIST.md`, `docs/V13_KNOWN_LIMITATIONS.md`
+- `docs/FIRESTORE_QUEUE_SETUP.md`, `docs/SCHEDULER_24_7_SETUP.md`, `docs/VERCEL_DEPLOYMENT.md`, `docs/ENVIRONMENT_VARIABLES.md`
