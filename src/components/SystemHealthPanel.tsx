@@ -235,7 +235,7 @@ export function SystemHealthPanel({ lang }: { lang: Language }) {
           </div>
           <div>
             <h3 className="text-sm font-semibold text-slate-900">
-              {isVi ? "Sức khỏe Hệ thống & Hàng đợi V1.2.2" : "V1.2.2 System Health & Queue"}
+              {isVi ? "Sức khỏe Hệ thống & Hàng đợi V1.3" : "V1.3 System Health & Queue"}
             </h3>
             <p className="text-xs text-slate-500">
               {health

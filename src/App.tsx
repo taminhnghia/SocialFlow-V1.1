@@ -3659,6 +3659,9 @@ export default function App() {
               <span className="font-semibold text-slate-700 dark:text-slate-200">
                 {brandConfig.enabled ? brandConfig.brandName : "SocialFlow"}
               </span>
+              <span className="rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] font-medium text-slate-600 dark:text-slate-300">
+                v1.3.0-rc.1
+              </span>
               <span>·</span>
               <span>
                 © {new Date().getFullYear()}{" "}
