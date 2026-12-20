@@ -51,13 +51,25 @@ import {
   saveProductCatalog,
 } from "../utils/productCatalog";
 
+import { SystemHealthPanel } from "./SystemHealthPanel";
+
 interface ServerCronJob {
   id: string;
   title: string;
   targetPage: string;
   platform: string;
   scheduledAt: string;
-  status: "queued" | "dispatched" | "retry_wait" | "failed";
+  status:
+    | "queued"
+    | "processing"
+    | "dispatched"
+    | "confirmation_pending"
+    | "published"
+    | "simulated"
+    | "configuration_required"
+    | "retry_wait"
+    | "failed"
+    | "cancelled";
   attempts: number;
   maxAttempts: number;
   lastOutcome?: string;
@@ -1539,6 +1551,8 @@ export function AutonomousOpsTab({
           )}
         </div>
       </div>
+
+      <SystemHealthPanel lang={lang} />
     </div>
   );
 }

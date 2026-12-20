@@ -110,9 +110,17 @@ export function buildUtmUrl(params: {
   }
 }
 
+export type PublishDispatchStatus =
+  | "published"
+  | "dispatched"
+  | "configuration_required"
+  | "failed"
+  | "simulated";
+
 export async function dispatchLivePublish(post: ScheduledPost): Promise<{
   channelSummary: string;
   externalOk: boolean;
+  status: PublishDispatchStatus;
 }> {
   const cfg = getAutoPublishConfig();
   const fb = getInMemoryFacebookBridge();
@@ -145,6 +153,7 @@ export async function dispatchLivePublish(post: ScheduledPost): Promise<{
   const notes: string[] = [];
   let anyExternal = false;
   let allOk = true;
+  let confirmedPublished = false;
 
   // 1. Direct Facebook Graph API publish if session token is connected and post is Facebook
   if (fb.pageId && fb.pageAccessToken && (post.platform === "facebook" || post.platform === "group")) {
@@ -160,11 +169,12 @@ export async function dispatchLivePublish(post: ScheduledPost): Promise<{
         }),
       });
       const data = await res.json();
-      if (res.ok && data.published) {
+      if (res.ok && data.published && data.postId) {
+        confirmedPublished = true;
         notes.push(`Facebook Graph API OK (ID: ${data.postId})`);
       } else {
         allOk = false;
-        notes.push(`Facebook API: ${data.error || "Thất bại"}`);
+        notes.push(`Facebook API: ${data.error || data.detail || "Chưa được xác nhận xuất bản"}`);
       }
     } catch {
       allOk = false;
@@ -186,7 +196,7 @@ export async function dispatchLivePublish(post: ScheduledPost): Promise<{
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           url: channelWebhook,
-          event: `social.${post.platform}.published`,
+          event: `social.${post.platform}.dispatch`,
           channel: {
             id: matchedChannel?.id,
             name: matchedChannel?.name,
@@ -207,10 +217,10 @@ export async function dispatchLivePublish(post: ScheduledPost): Promise<{
       });
       const data = await res.json();
       if (res.ok && data.delivered) {
-        notes.push(`Kênh ${matchedChannel?.name}: Webhook OK (HTTP ${data.statusCode || 200})`);
+        notes.push(`Kênh ${matchedChannel?.name}: Đã gửi Webhook (HTTP ${data.statusCode || 200}) — chờ xác nhận từ nền tảng`);
       } else {
         allOk = false;
-        notes.push(`Kênh ${matchedChannel?.name}: Lỗi (${data.error || `HTTP ${data.statusCode}`})`);
+        notes.push(`Kênh ${matchedChannel?.name}: Chưa gửi được (${data.error || data.detail || `HTTP ${data.statusCode || res.status}`})`);
       }
     } catch {
       allOk = false;
@@ -218,7 +228,7 @@ export async function dispatchLivePublish(post: ScheduledPost): Promise<{
     }
   }
 
-  // 3. Auto-dispatch Global HTTPS Webhook (Make / Zapier / n8n / Telegram) if configured and different from channel webhook
+  // 3. Auto-dispatch Global HTTPS Webhook if configured and different from channel webhook
   if (
     cfg.autoDispatchWebhook &&
     cfg.webhookUrl.trim() &&
@@ -231,7 +241,7 @@ export async function dispatchLivePublish(post: ScheduledPost): Promise<{
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           url: cfg.webhookUrl.trim(),
-          event: "post.published",
+          event: "post.dispatch",
           payload: {
             postId: post.id,
             title: post.title,
@@ -245,10 +255,10 @@ export async function dispatchLivePublish(post: ScheduledPost): Promise<{
       });
       const data = await res.json();
       if (res.ok && data.delivered) {
-        notes.push(`Webhook tổng OK (HTTP ${data.statusCode})`);
+        notes.push(`Webhook tổng: Đã gửi (HTTP ${data.statusCode || 200}) — chờ xác nhận nền tảng`);
       } else {
         allOk = false;
-        notes.push(`Webhook tổng lỗi (${data.error || `HTTP ${data.statusCode}`})`);
+        notes.push(`Webhook tổng lỗi (${data.error || data.detail || `HTTP ${data.statusCode || res.status}`})`);
       }
     } catch {
       allOk = false;
@@ -259,13 +269,23 @@ export async function dispatchLivePublish(post: ScheduledPost): Promise<{
   if (!anyExternal) {
     return {
       channelSummary:
-        "Đã đánh dấu Đăng thành công trong SocialFlow (mở mục Kết nối MXH để gắn Webhook Make/n8n/Zapier cho từng trang mạng để tự đẩy bài thật).",
-      externalOk: true,
+        "Chưa cấu hình kết nối xuất bản thật (Facebook Graph API hoặc Webhook HTTPS). Vui lòng vào mục Kết nối MXH để cấu hình trước khi đăng thật.",
+      externalOk: false,
+      status: "configuration_required",
+    };
+  }
+
+  if (!allOk) {
+    return {
+      channelSummary: notes.join(" · "),
+      externalOk: false,
+      status: confirmedPublished ? "dispatched" : "failed",
     };
   }
 
   return {
     channelSummary: notes.join(" · "),
-    externalOk: allOk,
+    externalOk: true,
+    status: confirmedPublished ? "published" : "dispatched",
   };
 }

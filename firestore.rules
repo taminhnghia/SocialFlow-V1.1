@@ -443,5 +443,91 @@ service cloud.firestore {
         );
       allow delete: if isAdmin() && isValidId(notifId);
     }
+
+    // V1.2 Multi-Tenant Workspaces & Automation Queue Hardening
+    function isValidAutomationJob(data, workspaceId) {
+      return data.keys().hasAll(['jobId', 'workspaceId', 'ownerId', 'type', 'provider', 'status', 'executionMode', 'retryCount', 'maxAttempts', 'idempotencyKey', 'correlationId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['jobId', 'workspaceId', 'ownerId', 'type', 'provider', 'title', 'scheduledAt', 'status', 'executionMode', 'retryCount', 'maxAttempts', 'nextRetryAt', 'leaseUntil', 'workerId', 'idempotencyKey', 'correlationId', 'externalPostId', 'externalPostUrl', 'lastError', 'createdAt', 'updatedAt'])
+        && isValidId(data.jobId)
+        && data.workspaceId == workspaceId
+        && isValidId(data.ownerId)
+        && data.type in ['social_post', 'routine', 'webhook']
+        && data.provider is string && data.provider.size() >= 1 && data.provider.size() <= 48
+        && data.status in ['draft', 'pending_approval', 'scheduled', 'queued', 'processing', 'dispatched', 'confirmation_pending', 'published', 'simulated', 'configuration_required', 'retry_wait', 'failed', 'cancelled']
+        && data.executionMode in ['demo', 'live']
+        && data.retryCount is number && data.retryCount >= 0 && data.retryCount <= 20
+        && data.maxAttempts is number && data.maxAttempts >= 1 && data.maxAttempts <= 20
+        && data.idempotencyKey is string && data.idempotencyKey.size() >= 1 && data.idempotencyKey.size() <= 160
+        && data.correlationId is string && data.correlationId.size() >= 1 && data.correlationId.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAutomationLog(data, workspaceId) {
+      return data.keys().hasAll(['workspaceId', 'level', 'module', 'action', 'result', 'message', 'createdAt'])
+        && data.keys().hasOnly(['workspaceId', 'level', 'module', 'action', 'correlationId', 'durationMs', 'result', 'errorCode', 'message', 'createdAt'])
+        && data.workspaceId == workspaceId
+        && data.level in ['debug', 'info', 'warn', 'error']
+        && data.module is string && data.module.size() >= 1 && data.module.size() <= 60
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 80
+        && data.result in ['ok', 'error', 'simulated', 'skipped', 'pending']
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 600
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAutomationSetting(data, workspaceId) {
+      return data.keys().hasAll(['workspaceId', 'ownerId', 'executionMode', 'timezone', 'cronEnabled', 'updatedAt'])
+        && data.keys().hasOnly(['workspaceId', 'ownerId', 'executionMode', 'timezone', 'cronEnabled', 'outboundWebhookUrl', 'shippingWebhookUrl', 'updatedAt'])
+        && data.workspaceId == workspaceId
+        && isValidId(data.ownerId)
+        && data.executionMode in ['demo', 'live']
+        && data.timezone is string && data.timezone.size() >= 3 && data.timezone.size() <= 64
+        && data.cronEnabled is bool
+        && data.updatedAt is timestamp;
+    }
+
+    match /workspaces/{workspaceId} {
+      allow get: if isVerified() && isValidId(workspaceId) && (request.auth.uid == workspaceId || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isVerified() && isValidId(workspaceId) && (request.auth.uid == workspaceId || isAdmin());
+      allow delete: if isAdmin() && isValidId(workspaceId);
+
+      match /automationJobs/{jobId} {
+        allow get: if isVerified() && isValidId(workspaceId) && isValidId(jobId) && (request.auth.uid == workspaceId || existing().ownerId == request.auth.uid || isAdmin());
+        allow list: if isVerified() && isValidId(workspaceId) && (request.auth.uid == workspaceId || existing().ownerId == request.auth.uid || isAdmin());
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(jobId)
+          && isValidAutomationJob(incoming(), workspaceId)
+          && (incoming().ownerId == request.auth.uid || isAdmin())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(workspaceId) && isValidId(jobId)
+          && isValidAutomationJob(incoming(), workspaceId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (isAdmin() || (isOwner(existing().ownerId) && existing().status != 'published'));
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(jobId) && (existing().ownerId == request.auth.uid || isAdmin());
+      }
+
+      match /automationLogs/{logId} {
+        allow get: if isVerified() && isValidId(workspaceId) && isValidId(logId) && (request.auth.uid == workspaceId || isAdmin());
+        allow list: if isVerified() && isValidId(workspaceId) && (request.auth.uid == workspaceId || isAdmin());
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(logId)
+          && isValidAutomationLog(incoming(), workspaceId)
+          && (request.auth.uid == workspaceId || isAdmin())
+          && incoming().createdAt == request.time;
+        allow update, delete: if false;
+      }
+
+      match /automationSettings/{settingId} {
+        allow get: if isVerified() && isValidId(workspaceId) && isValidId(settingId) && (request.auth.uid == workspaceId || isAdmin());
+        allow list: if false;
+        allow create, update: if isVerified() && isValidId(workspaceId) && isValidId(settingId)
+          && isValidAutomationSetting(incoming(), workspaceId)
+          && (incoming().ownerId == request.auth.uid || isAdmin())
+          && incoming().updatedAt == request.time;
+        allow delete: if isAdmin() && isValidId(workspaceId) && isValidId(settingId);
+      }
+    }
   }
 }

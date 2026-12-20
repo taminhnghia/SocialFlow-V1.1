@@ -1,0 +1,16 @@
+# SocialFlow V1.2 — Implementation Status
+
+Updated: 2026-12-19
+
+| Phase | Title | Status | Evidence |
+| --- | --- | --- | --- |
+| Phase 0 | Audit & Baseline | DONE | `docs/PROJECT_AUDIT.md`, `docs/UPGRADE_PLAN.md`; baseline `typecheck`, `eslint firestore.rules`, `build` PASS |
+| Phase 1 | Automation Engine & True Status Machine | DONE | `src/types/automation.ts`, `server/autonomousRuntime.ts`, `src/utils/publishBridge.ts`, `src/utils/localApiRouter.ts`, `SchedulerView.tsx` |
+| Phase 2 | Scheduler, Timezone & Lease Recovery | DONE | `parseScheduledAtToUtcMs` (`Asia/Ho_Chi_Minh` UTC+7), `claimJobForWorker` atomic lease + expired lease recovery, `retry_wait` backoff `[1,3,10,30]`m + `Retry-After` |
+| Phase 3 | Durable Queue Persistence & Observability | DONE | `server/persistence/jobQueueStore.ts` (`file-atomic` / `memory-ephemeral` fallback on serverless), `server/utils/structuredLogger.ts` with secret redaction, `/api/system/health`, `/api/system/logs`, `SystemHealthPanel.tsx` |
+| Phase 4 | Auth, Multi-Tenant RBAC & Firestore Rules | PARTIAL | `server/middleware/authMiddleware.ts` (6 canonical roles + workspace isolation), hardened `firestore.rules` (`workspaces/{workspaceId}/automation*` validated with `eslint`). Not yet deployed to Firebase or tested with Firebase Emulator. |
+| Phase 5 | AI Engine Provider Hardening | DONE | `src/utils/aiProvider.ts`, `src/utils/aiClient.ts` (`auto | gemini | local`, in-flight deduplication, `X-AI-Engine-Used` / `X-AI-Fallback` headers, `safeParseAiJson`) |
+| Phase 6 | Order, Payment & Shipping Reliability | DONE | `server/utils/orderReliability.ts`, idempotency dedup on `bank-payment` and `shipping-status`, honest `configuration_required` in `OrdersAndLabelsTab.tsx` & `RoasterMobileView.tsx` (no fake tracking codes) |
+| Phase 7 | Official Social Platform Capability Matrix | PARTIAL | `src/utils/socialCapabilities.ts`, `GET /api/social/capabilities`. Live OAuth / App Review credentials for Meta, TikTok, YouTube, Zalo OA are not configured in this environment. |
+| Phase 8 | Automated Tests, CI & Documentation | DONE | `tests/v12.test.ts` (14/14 passing), `.github/workflows/ci.yml`, `package.json` `test` & `lint` scripts, `docs/*.md`, `README.md`, `CHANGELOG.md` |
+| Phase 9 | Final Build, Smoke Test & Readiness Report | DONE | `compile_applet` PASS, `lint_applet` PASS, `npm run test` 14/14 PASS, live `curl` checks on `/api/health`, `/api/system/health`, `/api/social/capabilities`, `/api/automation/jobs`, `/api/webhooks/shipping-dispatch` PASS |

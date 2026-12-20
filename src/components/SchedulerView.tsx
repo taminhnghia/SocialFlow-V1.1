@@ -325,7 +325,9 @@ export function SchedulerView({
     setPublishFeedback(null);
     try {
       const result = await dispatchLivePublish(post);
-      onUpdatePostStatus(post.id, "published");
+      if (result.status === "published") {
+        onUpdatePostStatus(post.id, "published");
+      }
       setPublishFeedback(`[${post.targetPage}] ${result.channelSummary}`);
     } finally {
       setPublishingPostId(null);

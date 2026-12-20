@@ -27,7 +27,7 @@ function createFirestoreInstance(): Firestore {
     return initializeFirestore(
       app,
       {
-        experimentalForceLongPolling: true,
+        experimentalAutoDetectLongPolling: true,
         ignoreUndefinedProperties: true,
       },
       firestoreDatabaseId,
@@ -134,17 +134,57 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
-async function testConnection() {
+let connectionCheckScheduled = false;
+
+async function testConnection(attempt = 1): Promise<void> {
   if (typeof navigator !== "undefined" && !navigator.onLine) {
+    return;
+  }
+  if (!firebaseConfig.projectId || !firebaseConfig.apiKey) {
+    console.error("Please check your Firebase configuration: missing projectId or apiKey.");
     return;
   }
   try {
     await getDocFromServer(doc(db, "test", "connection"));
   } catch (error) {
-    if (error instanceof Error && error.message.includes("the client is offline")) {
-      console.error("Please check your Firebase configuration.");
+    const code = (error as { code?: string })?.code || "";
+    const message = error instanceof Error ? error.message : String(error);
+
+    // Default-deny rules reject unauthenticated reads on test/connection with permission-denied,
+    // which confirms Cloud Firestore is reachable and responding normally.
+    if (code === "permission-denied" || message.includes("Missing or insufficient permissions")) {
+      return;
+    }
+
+    if (code === "not-found") {
+      console.error(
+        `Please check your Firebase configuration: Firestore database "${firestoreDatabaseId}" was not found.`,
+      );
+      return;
+    }
+
+    if (
+      (code === "unavailable" || message.includes("the client is offline")) &&
+      attempt < 2 &&
+      typeof window !== "undefined"
+    ) {
+      window.setTimeout(() => {
+        void testConnection(attempt + 1);
+      }, 3000);
+      return;
+    }
+
+    if (code === "unavailable" || message.includes("the client is offline")) {
+      console.warn(
+        "Cloud Firestore temporarily unreachable; operating with local cache until connection resumes.",
+      );
     }
   }
 }
 
-void testConnection();
+if (typeof window !== "undefined" && !connectionCheckScheduled) {
+  connectionCheckScheduled = true;
+  window.setTimeout(() => {
+    void testConnection(1);
+  }, 500);
+}

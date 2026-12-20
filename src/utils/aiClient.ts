@@ -14,16 +14,27 @@ import {
   generateLocalWeeklyBatch,
 } from "../../server/localEngine";
 
-export type AiEngineMode = "local" | "gemini";
+import {
+  attachAiMetadataHeaders,
+  buildAiRequestKey,
+  runDeduplicatedRequest,
+  type AiEnginePreference,
+} from "./aiProvider";
+
+export type AiEngineMode = AiEnginePreference;
 
 const STORAGE_KEY = "socialflow_ai_engine_mode";
 const EVENT_NAME = "socialflow-ai-engine-change";
 
+function parseAiMode(raw: string | null | undefined): AiEngineMode {
+  if (raw === "gemini" || raw === "auto" || raw === "local") return raw;
+  return "local";
+}
+
 export function getAiEngineMode(): AiEngineMode {
   if (typeof window === "undefined") return "local";
   try {
-    const saved = window.localStorage.getItem(STORAGE_KEY);
-    return saved === "gemini" ? "gemini" : "local";
+    return parseAiMode(window.localStorage.getItem(STORAGE_KEY));
   } catch {
     return "local";
   }
@@ -43,7 +54,7 @@ export function subscribeAiEngineMode(listener: (mode: AiEngineMode) => void): (
   if (typeof window === "undefined") return () => {};
   const handler = (event: Event) => {
     const custom = event as CustomEvent<AiEngineMode>;
-    listener(custom.detail === "gemini" ? "gemini" : "local");
+    listener(parseAiMode(custom.detail));
   };
   window.addEventListener(EVENT_NAME, handler);
   return () => window.removeEventListener(EVENT_NAME, handler);
@@ -202,33 +213,82 @@ function runInBrowserLocalAi(url: string, body: Record<string, unknown>): Respon
 
 export async function aiPost(url: string, body: Record<string, unknown>): Promise<Response> {
   const mode = getAiEngineMode();
+  const startedAt = Date.now();
+  const requestKey = buildAiRequestKey(url, { ...body, __mode: mode });
 
-  // Always let /api/ai/tts-dub reach the studio TTS server first (with automatic fallback if offline).
-  if (mode === "local" && url !== "/api/ai/tts-dub") {
-    const localRes = runInBrowserLocalAi(url, body);
-    if (localRes) return localRes;
-  }
-
-  try {
-    const res = await fetch(url, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-AI-Engine": mode,
-      },
-      body: JSON.stringify({ ...body, engineMode: mode }),
-    });
-    const contentType = res.headers.get("content-type") || "";
-    if (res.ok && contentType.includes("application/json")) {
-      return res;
+  return runDeduplicatedRequest(requestKey, async () => {
+    // Explicit local mode: execute in-browser without calling Gemini API.
+    if (mode === "local" && url !== "/api/ai/tts-dub") {
+      const localRes = runInBrowserLocalAi(url, body);
+      if (localRes) {
+        return attachAiMetadataHeaders(localRes, {
+          requestedMode: mode,
+          actualEngineUsed: "local",
+          fellBackToLocal: false,
+          durationMs: Date.now() - startedAt,
+        });
+      }
     }
-    // Automatic graceful fallback to 0-cost in-browser engine on static hosting (no backend)
-    const fallback = runInBrowserLocalAi(url, body);
-    if (fallback) return fallback;
-    return res;
-  } catch {
-    const fallback = runInBrowserLocalAi(url, body);
-    if (fallback) return fallback;
-    return jsonResponse({ error: "Không thể kết nối máy chủ." }, 503);
-  }
+
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-AI-Engine": mode === "auto" ? "gemini" : mode,
+          "X-AI-Engine-Requested": mode,
+        },
+        body: JSON.stringify({ ...body, engineMode: mode === "auto" ? "gemini" : mode }),
+      });
+      const contentType = res.headers.get("content-type") || "";
+      if (res.ok && contentType.includes("application/json")) {
+        const headerEngine = (res.headers.get("x-ai-engine-used") || "").toLowerCase();
+        let usedEngine: "gemini" | "local" = headerEngine === "gemini" ? "gemini" : "local";
+        if (!headerEngine) {
+          try {
+            const preview = (await res.clone().json()) as { engineUsed?: unknown };
+            const bodyEngine = String(preview.engineUsed || "").toLowerCase();
+            usedEngine =
+              bodyEngine === "local" || bodyEngine === "browser_fallback"
+                ? "local"
+                : bodyEngine.startsWith("gemini") || mode !== "local"
+                  ? "gemini"
+                  : "local";
+          } catch {
+            usedEngine = mode === "local" ? "local" : "gemini";
+          }
+        }
+        return attachAiMetadataHeaders(res, {
+          requestedMode: mode,
+          actualEngineUsed: usedEngine,
+          fellBackToLocal: usedEngine === "local" && mode !== "local",
+          durationMs: Date.now() - startedAt,
+        });
+      }
+      // Graceful fallback to local engine only in "auto" or "gemini" when server unavailable
+      const fallback = runInBrowserLocalAi(url, body);
+      if (fallback) {
+        return attachAiMetadataHeaders(fallback, {
+          requestedMode: mode,
+          actualEngineUsed: "local",
+          fellBackToLocal: true,
+          fallbackReason: `HTTP ${res.status}`,
+          durationMs: Date.now() - startedAt,
+        });
+      }
+      return res;
+    } catch {
+      const fallback = runInBrowserLocalAi(url, body);
+      if (fallback) {
+        return attachAiMetadataHeaders(fallback, {
+          requestedMode: mode,
+          actualEngineUsed: "local",
+          fellBackToLocal: true,
+          fallbackReason: "network_error",
+          durationMs: Date.now() - startedAt,
+        });
+      }
+      return jsonResponse({ error: "Không thể kết nối máy chủ." }, 503);
+    }
+  });
 }

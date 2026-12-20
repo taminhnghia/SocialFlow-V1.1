@@ -22,7 +22,7 @@ interface StaticRuntimeState {
     targetPage: string;
     platform: string;
     scheduledAt: string;
-    status: "queued" | "dispatched" | "retry_wait" | "failed";
+    status: "queued" | "simulated" | "dispatched" | "retry_wait" | "failed" | "configuration_required";
     attempts: number;
     maxAttempts: number;
     lastOutcome?: string;
@@ -272,17 +272,24 @@ function handleStaticApiRequest(url: string, init?: RequestInit): Response | nul
     const forceNextOne = Boolean(body.forceNextOne);
     const queued = state.jobs.filter((j) => j.status === "queued" || j.status === "retry_wait");
     const toRun = forceNextOne ? queued.slice(0, 1) : queued.slice(0, 3);
-    const dispatchedIds: string[] = [];
+    const simulatedIds: string[] = [];
     for (const job of toRun) {
       job.attempts += 1;
-      job.status = "dispatched";
-      job.lastOutcome = "Đã tự đánh dấu xuất bản trên lịch cục bộ (0đ)";
-      state.totalDispatched += 1;
-      dispatchedIds.push(job.id);
-      pushLog(state, "success", `[Cron] Đã xuất bản "${job.title.slice(0, 48)}".`);
+      job.status = "simulated";
+      job.lastOutcome = "[Chế độ trình duyệt cục bộ · Mô phỏng] Chưa kết nối backend/nền tảng thật — không đánh dấu đã xuất bản.";
+      simulatedIds.push(job.id);
+      pushLog(state, "info", `[DEMO · Mô phỏng] "${job.title.slice(0, 48)}" → simulated.`);
     }
     saveRuntime(state);
-    return makeJson({ sweptAt: state.lastSweepAt, dispatchedIds, firedRoutines: [], runtime: state });
+    return makeJson({
+      sweptAt: state.lastSweepAt,
+      executionMode: "demo",
+      dispatchedIds: [],
+      simulatedIds,
+      configRequiredIds: [],
+      firedRoutines: [],
+      runtime: state,
+    });
   }
 
   if (path === "/api/automation/routines/update" && method === "POST") {
@@ -383,11 +390,23 @@ function handleStaticApiRequest(url: string, init?: RequestInit): Response | nul
     const carrierRaw = String(body.carrier || "GHTK");
     const carrier: "GHTK" | "GHN" | "ViettelPost" =
       carrierRaw === "GHN" || carrierRaw === "ViettelPost" ? carrierRaw : "GHTK";
-    const orderCode = String(body.orderCode || "DH-ROAR");
-    const trackingCode = `${carrier}-${orderCode.slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
-    pushLog(state, "success", `[Vận đơn ${carrier}] Tạo mã ${trackingCode} cho ${orderCode}.`);
+    const orderCode = String(body.orderCode || "DH-ORDER");
+    pushLog(state, "warn", `[Cần backend] ${orderCode} không thể tạo vận đơn thật cho ${carrier} ở chế độ tĩnh.`);
     saveRuntime(state);
-    return makeJson({ ok: true, carrier, orderCode, trackingCode, runtime: state }, 201);
+    return makeJson(
+      {
+        ok: false,
+        status: "configuration_required",
+        simulated: true,
+        carrier,
+        orderCode,
+        trackingCode: null,
+        dispatchedViaWebhook: false,
+        message: "Chế độ Web Tĩnh không có backend/cổng vận chuyển. Không tự sinh mã vận đơn giả.",
+        runtime: state,
+      },
+      503,
+    );
   }
 
   if (path === "/api/webhooks/shipping-status" && method === "POST") {
@@ -451,13 +470,20 @@ function handleStaticApiRequest(url: string, init?: RequestInit): Response | nul
     path === "/api/alerts/telegram" ||
     path === "/api/social/publish-facebook"
   ) {
-    return makeJson({
-      ok: true,
-      delivered: true,
-      status: 200,
-      detail:
-        "Đang chạy chế độ Web Tĩnh Miễn Phí (0đ). Hãy sao chép nội dung hoặc dùng nút mở nhanh Zalo / Facebook / Telegram trực tiếp.",
-    });
+    return makeJson(
+      {
+        ok: false,
+        delivered: false,
+        published: false,
+        status: 503,
+        code: "STATIC_BACKEND_UNAVAILABLE",
+        error:
+          "Đang chạy chế độ Web Tĩnh (không có máy chủ proxy). Không thể gửi Webhook, Telegram hoặc đăng Facebook trực tiếp.",
+        detail:
+          "Vui lòng chạy ứng dụng với máy chủ backend Node/Express hoặc kết nối Webhook HTTPS từ máy chủ.",
+      },
+      503,
+    );
   }
 
   return null;

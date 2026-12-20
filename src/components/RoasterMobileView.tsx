@@ -223,18 +223,43 @@ export function RoasterMobileView({
           codAmount: 0,
         }),
       });
-      const data = (await res.json()) as { trackingCode?: string };
-      const trackingCode = data.trackingCode || `GHTK-${order.orderCode.slice(-6)}`;
+      const data = (await res.json()) as {
+        status?: string;
+        simulated?: boolean;
+        trackingCode?: string | null;
+        message?: string;
+        error?: string;
+      };
+      if (!res.ok || data.status === "configuration_required" || data.status === "failed" || !data.trackingCode) {
+        pushNotice(
+          data.message ||
+            data.error ||
+            (lang === "vi"
+              ? "Chưa cấu hình cổng GHTK — không tự sinh mã vận đơn giả."
+              : "GHTK webhook is not configured — no fake tracking code generated."),
+        );
+        return;
+      }
+      const trackingCode = data.trackingCode;
       const next = orders.map((o) =>
         o.id === order.id
-          ? { ...o, status: "shipping" as const, carrier: "GHTK" as const, trackingCode }
+          ? {
+              ...o,
+              status: data.simulated ? o.status : ("shipping" as const),
+              carrier: "GHTK" as const,
+              trackingCode,
+            }
           : o,
       );
       persistOrders(next);
       pushNotice(
-        lang === "vi"
-          ? `Đã tạo vận đơn GHTK (${trackingCode}) cho đơn ${order.orderCode}.`
-          : `Dispatched GHTK (${trackingCode}) for ${order.orderCode}.`,
+        data.simulated
+          ? lang === "vi"
+            ? `[DEMO] Mã vận đơn mô phỏng ${trackingCode} cho ${order.orderCode} (chưa gửi GHTK thật).`
+            : `[DEMO] Simulated GHTK code ${trackingCode} for ${order.orderCode}.`
+          : lang === "vi"
+            ? `Đã tạo vận đơn GHTK (${trackingCode}) cho đơn ${order.orderCode}.`
+            : `Dispatched GHTK (${trackingCode}) for ${order.orderCode}.`,
       );
     } finally {
       setBusyOrderId(null);

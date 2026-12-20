@@ -25,8 +25,11 @@ import {
   type TtsLanguageMode,
 } from "./src/utils/ttsLanguageDetect";
 import {
+  cancelJobById,
+  confirmJobPublished,
   dispatchShippingOrder,
   getAutonomousRuntimeStatus,
+  listJobsFiltered,
   markBankPaymentsReconciled,
   markInboundEventsIngested,
   markShippingEventsIngested,
@@ -34,7 +37,9 @@ import {
   recordInboundWebhookEvent,
   recordShippingStatusWebhook,
   registerSafeUrlValidator,
+  retryJobById,
   runCronSweep,
+  setExecutionMode,
   startAutonomousCronWorker,
   syncCronQueue,
   triggerDailyRoutineNow,
@@ -42,6 +47,8 @@ import {
   verifyCronSecret,
   verifyInboundWebhookSecret,
 } from "./server/autonomousRuntime";
+import { getRecentStructuredLogs, logStructured } from "./server/utils/structuredLogger";
+import { SOCIAL_CAPABILITY_MATRIX } from "./src/utils/socialCapabilities";
 import {
   adminCreateMember,
   adminDeleteMember,
@@ -74,6 +81,28 @@ function resolveEngineMode(req: express.Request): EngineMode {
   if (bodyMode === "gemini" || headerMode === "gemini") return "gemini";
   return "local";
 }
+
+// Truthfully expose which AI engine actually produced each /api/ai/* response.
+app.use("/api/ai", (req, res, next) => {
+  const origJson = res.json.bind(res);
+  res.json = ((body: unknown) => {
+    if (!res.headersSent) {
+      const payloadEngine =
+        body && typeof body === "object" && "engineUsed" in body
+          ? String((body as { engineUsed?: unknown }).engineUsed || "")
+          : "";
+      const used =
+        payloadEngine === "local" || payloadEngine === "browser_fallback"
+          ? "local"
+          : payloadEngine.startsWith("gemini") || payloadEngine === "cloud-neural-mp3"
+            ? "gemini"
+            : resolveEngineMode(req);
+      res.setHeader("X-AI-Engine-Used", used);
+    }
+    return origJson(body);
+  }) as express.Response["json"];
+  next();
+});
 
 class MissingApiKeyError extends Error {
   constructor() {
@@ -170,16 +199,96 @@ function isSafeExternalWebhookUrl(rawUrl: string): boolean {
 }
 
 app.get("/api/health", (_req, res) => {
+  const runtime = getAutonomousRuntimeStatus();
   res.json({
     status: "ok",
+    version: "1.2.0",
     runtime: process.env.VERCEL ? "vercel-serverless" : "node-express",
     region: process.env.VERCEL_REGION || "local",
+    executionMode: runtime.executionMode,
+    persistenceMode: runtime.persistence.backend,
     cronReady: true,
     webhookProxyReady: true,
     hasGeminiKey: Boolean(process.env.GEMINI_API_KEY),
     hasWebhookSecret: Boolean(process.env.INBOUND_WEBHOOK_SECRET),
     hasCronSecret: Boolean(process.env.CRON_SECRET),
+    lastCronSweepAt: runtime.lastSweepAt,
+    lastSuccessfulCronAt: runtime.lastSuccessfulCronAt,
     timestamp: new Date().toISOString(),
+  });
+});
+
+app.get("/api/system/health", (_req, res) => {
+  const runtime = getAutonomousRuntimeStatus();
+  res.json({
+    status: "ok",
+    version: "1.2.0",
+    runtime: process.env.VERCEL ? "vercel-serverless" : "node-express",
+    region: process.env.VERCEL_REGION || "local",
+    executionMode: runtime.executionMode,
+    workspaceTimezone: runtime.workspaceTimezone,
+    cronEnabled: runtime.cronEnabled,
+    persistence: runtime.persistence,
+    scheduler: {
+      lastSweepAt: runtime.lastSweepAt,
+      lastSuccessfulCronAt: runtime.lastSuccessfulCronAt,
+      outboundWebhookConfigured: Boolean(runtime.outboundWebhookUrl),
+      shippingWebhookConfigured: Boolean(runtime.shippingWebhookUrl),
+      requireCronSecret: process.env.REQUIRE_CRON_SECRET === "true" || Boolean(process.env.VERCEL),
+      requireWebhookSecret: process.env.REQUIRE_WEBHOOK_SECRET === "true",
+    },
+    counters: {
+      totalDispatched: runtime.totalDispatched,
+      totalPublished: runtime.totalPublished,
+      totalSimulated: runtime.totalSimulated,
+      totalRetries: runtime.totalRetries,
+      pendingInboundEvents: runtime.inboundEvents.filter((e) => !e.ingested).length,
+      pendingBankPayments: runtime.bankPayments.filter((e) => !e.reconciled).length,
+      pendingShippingEvents: runtime.shippingEvents.filter((e) => !e.ingested).length,
+    },
+    jobSummary: runtime.jobSummary,
+    integrations: {
+      geminiApiKey: Boolean(process.env.GEMINI_API_KEY),
+      cronSecret: Boolean(process.env.CRON_SECRET),
+      inboundWebhookSecret: Boolean(process.env.INBOUND_WEBHOOK_SECRET),
+      facebookAppConfigured: Boolean(process.env.FACEBOOK_APP_ID && process.env.FACEBOOK_APP_SECRET),
+      tiktokClientConfigured: Boolean(process.env.TIKTOK_CLIENT_KEY && process.env.TIKTOK_CLIENT_SECRET),
+      zaloAppConfigured: Boolean(process.env.ZALO_APP_ID && process.env.ZALO_APP_SECRET),
+    },
+    timestamp: new Date().toISOString(),
+  });
+});
+
+app.get("/api/system/logs", (req, res) => {
+  const limitRaw = Number(req.query.limit || 60);
+  const limit = Number.isFinite(limitRaw) ? Math.min(200, Math.max(1, Math.round(limitRaw))) : 60;
+  const rawLevel = typeof req.query.level === "string" ? req.query.level : undefined;
+  const level =
+    rawLevel === "debug" || rawLevel === "info" || rawLevel === "warn" || rawLevel === "error"
+      ? rawLevel
+      : undefined;
+  const moduleName = typeof req.query.module === "string" ? req.query.module : undefined;
+  res.json({
+    logs: getRecentStructuredLogs({ limit, level, module: moduleName }),
+  });
+});
+
+app.get("/api/social/capabilities", (_req, res) => {
+  const envFlags = {
+    facebook_pages: Boolean(process.env.FACEBOOK_APP_ID && process.env.FACEBOOK_APP_SECRET),
+    instagram_professional: Boolean(process.env.FACEBOOK_APP_ID && process.env.FACEBOOK_APP_SECRET),
+    tiktok: Boolean(process.env.TIKTOK_CLIENT_KEY && process.env.TIKTOK_CLIENT_SECRET),
+    youtube: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET),
+    zalo_oa: Boolean(process.env.ZALO_APP_ID && process.env.ZALO_APP_SECRET),
+  };
+  res.json({
+    platforms: Object.values(SOCIAL_CAPABILITY_MATRIX).map((cap) => ({
+      ...cap,
+      provider: cap.id,
+      reviewRequired: cap.id === "tiktok" || cap.id === "facebook_pages" || cap.id === "instagram_professional",
+      envConfigured: envFlags[cap.id] ?? false,
+      effectiveStatus: envFlags[cap.id] ? "disconnected" : "configuration_required",
+    })),
   });
 });
 
@@ -1760,6 +1869,69 @@ app.get("/api/automation/cron/status", (_req, res) => {
   });
 });
 
+app.post("/api/automation/mode", (req, res) => {
+  const { mode } = (req.body || {}) as { mode?: string };
+  if (mode !== "demo" && mode !== "live") {
+    res.status(400).json({ error: "Chế độ không hợp lệ. Chỉ chấp nhận 'demo' hoặc 'live'." });
+    return;
+  }
+  const updated = setExecutionMode(mode);
+  logStructured({
+    level: "info",
+    module: "automation",
+    action: "set_execution_mode",
+    workspaceId: "system",
+    result: "ok",
+    message: `Execution mode switched to ${mode}`,
+  });
+  res.json({ executionMode: updated.executionMode, runtime: updated });
+});
+
+app.get("/api/automation/jobs", (req, res) => {
+  const status = typeof req.query.status === "string" ? req.query.status : undefined;
+  const workspaceId = typeof req.query.workspaceId === "string" ? req.query.workspaceId : undefined;
+  const jobs = listJobsFiltered({ status, workspaceId });
+  res.json({ jobs, total: jobs.length, runtime: getAutonomousRuntimeStatus() });
+});
+
+app.post("/api/automation/jobs/:id/retry", (req, res) => {
+  const job = retryJobById(String(req.params.id || ""));
+  if (!job) {
+    res.status(404).json({ error: "Không tìm thấy tác vụ hoặc tác vụ đang chạy/đã xuất bản." });
+    return;
+  }
+  res.json({ ok: true, job, runtime: getAutonomousRuntimeStatus() });
+});
+
+app.post("/api/automation/jobs/:id/cancel", (req, res) => {
+  const job = cancelJobById(String(req.params.id || ""));
+  if (!job) {
+    res.status(404).json({ error: "Không tìm thấy tác vụ hoặc tác vụ đã xuất bản." });
+    return;
+  }
+  res.json({ ok: true, job, runtime: getAutonomousRuntimeStatus() });
+});
+
+app.post("/api/automation/jobs/:id/confirm", (req, res) => {
+  const body = (req.body || {}) as { externalPostId?: string; externalPostUrl?: string };
+  const externalPostId = String(body.externalPostId || "").trim();
+  if (!externalPostId) {
+    res.status(400).json({ error: "Thiếu externalPostId từ nền tảng để xác nhận published." });
+    return;
+  }
+  const job = confirmJobPublished(String(req.params.id || ""), {
+    externalPostId,
+    externalPostUrl: body.externalPostUrl,
+  });
+  if (!job) {
+    res.status(409).json({
+      error: "Không thể xác nhận published (không tìm thấy job hoặc trạng thái không hợp lệ).",
+    });
+    return;
+  }
+  res.json({ ok: true, job, runtime: getAutonomousRuntimeStatus() });
+});
+
 app.post("/api/automation/cron/sync", (req, res) => {
   const { cronEnabled, outboundWebhookUrl, shippingWebhookUrl, posts } = req.body as {
     cronEnabled?: boolean;
@@ -1807,6 +1979,13 @@ app.get("/api/automation/cron/tick", async (req, res) => {
 });
 
 app.post("/api/automation/cron/tick", async (req, res) => {
+  if (
+    (process.env.REQUIRE_CRON_SECRET === "true" || Boolean((process.env.CRON_SECRET || "").trim())) &&
+    !verifyCronSecret(req.header("authorization"))
+  ) {
+    res.status(401).json({ error: "Unauthorized cron invocation." });
+    return;
+  }
   const { forceNextOne = false } = (req.body || {}) as { forceNextOne?: boolean };
   const result = await runCronSweep({ forceNextOne: Boolean(forceNextOne) });
   res.json({
@@ -1902,8 +2081,9 @@ app.post("/api/webhooks/bank-payment", (req, res) => {
     return;
   }
   const event = recordBankPaymentEvent(body);
-  res.status(201).json({
+  res.status(event.duplicate ? 200 : 201).json({
     ok: true,
+    duplicate: Boolean(event.duplicate),
     event,
     runtime: getAutonomousRuntimeStatus(),
   });
@@ -1930,14 +2110,22 @@ app.post("/api/webhooks/shipping-dispatch", async (req, res) => {
   const result = await dispatchShippingOrder({
     orderCode,
     carrier: String(body.carrier || "GHTK"),
-    customerName: String(body.customerName || "Khách hàng ROAR COFFEE"),
+    customerName: String(body.customerName || "Khách hàng"),
     phone: String(body.phone || ""),
     shippingAddress: String(body.shippingAddress || ""),
     codAmountVnd: Number(body.codAmountVnd || 0),
     weightGrams: Number(body.weightGrams || 500),
   });
-  res.status(201).json({
-    ok: true,
+  const httpStatus =
+    result.status === "configuration_required"
+      ? 503
+      : result.status === "failed"
+        ? 502
+        : result.status === "simulated"
+          ? 200
+          : 201;
+  res.status(httpStatus).json({
+    ok: result.status === "dispatched" || result.status === "simulated",
     ...result,
     runtime: getAutonomousRuntimeStatus(),
   });
@@ -1957,8 +2145,9 @@ app.post("/api/webhooks/shipping-status", (req, res) => {
     return;
   }
   const event = recordShippingStatusWebhook(body);
-  res.status(201).json({
+  res.status(event.duplicate ? 200 : 201).json({
     ok: true,
+    duplicate: Boolean(event.duplicate),
     event,
     runtime: getAutonomousRuntimeStatus(),
   });

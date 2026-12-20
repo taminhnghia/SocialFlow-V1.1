@@ -1,0 +1,96 @@
+{
+  "schemaVersion": 2,
+  "executionMode": "demo",
+  "workspaceTimezone": "Asia/Ho_Chi_Minh",
+  "cronEnabled": true,
+  "outboundWebhookUrl": "",
+  "shippingWebhookUrl": "",
+  "lastSweepAt": null,
+  "lastSuccessfulCronAt": null,
+  "totalDispatched": 0,
+  "totalPublished": 0,
+  "totalSimulated": 0,
+  "totalRetries": 0,
+  "jobs": [],
+  "logs": [
+    {
+      "id": "clog-1797731994003-afki",
+      "timestamp": "01:59:54",
+      "level": "info",
+      "message": "Chuyển hệ thống sang DEMO MODE — mọi tác vụ chạy mô phỏng an toàn."
+    },
+    {
+      "id": "clog-1797731993916-rgwf",
+      "timestamp": "01:59:53",
+      "level": "warn",
+      "message": "[Vận đơn · Cần cấu hình] DH-ROAR-TEST-01 chưa có URL webhook GHTK."
+    },
+    {
+      "id": "clog-1797731993824-33fe",
+      "timestamp": "01:59:53",
+      "level": "info",
+      "message": "Chuyển hệ thống sang LIVE MODE — yêu cầu kết nối thật để gửi/xuất bản."
+    },
+    {
+      "id": "cron-boot",
+      "timestamp": "01:59:46",
+      "level": "info",
+      "message": "SocialFlow V1.2 Automation Engine khởi động (Chế độ mặc định: DEMO MODE · Không tự báo xuất bản thật khi chưa gắn kết nối)."
+    }
+  ],
+  "inboundEvents": [],
+  "bankPayments": [],
+  "shippingEvents": [],
+  "dailyRoutines": [
+    {
+      "id": "roast_lock_0730",
+      "timeHHMM": "07:30",
+      "labelVi": "Chốt mẻ rang đêm qua & Tự sinh đơn định kỳ quán sỉ",
+      "labelEn": "Lock overnight roast batch & generate recurring B2B orders",
+      "enabled": true,
+      "lastRunDate": null,
+      "lastRunAt": null,
+      "runCount": 0
+    },
+    {
+      "id": "ceo_digest_0800",
+      "timeHHMM": "08:00",
+      "labelVi": "Bắn Bản Tin Điều Hành CEO về Telegram / Zalo",
+      "labelEn": "Push 08:00 Morning CEO Briefing to Telegram / Zalo",
+      "enabled": true,
+      "lastRunDate": null,
+      "lastRunAt": null,
+      "runCount": 0
+    },
+    {
+      "id": "social_growth_1200",
+      "timeHHMM": "12:00",
+      "labelVi": "Tự bơm bài MXH đa Fanpage, kéo view chéo & quét tệp khách mới",
+      "labelEn": "Auto-fill multi-page social queue, cross-share & discover target leads",
+      "enabled": true,
+      "lastRunDate": null,
+      "lastRunAt": null,
+      "runCount": 0
+    },
+    {
+      "id": "receivables_1700",
+      "timeHHMM": "17:00",
+      "labelVi": "Đối soát công nợ sỉ 15 ngày & nhắc thu tiền VietQR",
+      "labelEn": "Sweep B2B Net-15 receivables & queue VietQR reminders",
+      "enabled": true,
+      "lastRunDate": null,
+      "lastRunAt": null,
+      "runCount": 0
+    },
+    {
+      "id": "care_evergreen_2000",
+      "timeHHMM": "20:00",
+      "labelVi": "Gửi chăm sóc +3 ngày xin đánh giá 5 sao & Tái chế bài Evergreen",
+      "labelEn": "Dispatch +3d post-delivery review loop & recycle Evergreen posts",
+      "enabled": true,
+      "lastRunDate": null,
+      "lastRunAt": null,
+      "runCount": 0
+    }
+  ]
+}

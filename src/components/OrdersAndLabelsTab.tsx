@@ -641,11 +641,11 @@ export function OrdersAndLabelsTab({
         }),
       });
       const data = await res.json();
-      if (!res.ok) {
-        onFeedback(data.error || "Không thể đẩy vận đơn.");
+      if (!res.ok || data.status === "configuration_required" || data.status === "failed" || !data.trackingCode) {
+        onFeedback(data.message || data.error || "Chưa cấu hình cổng vận chuyển — không tự tạo mã vận đơn giả.");
         return;
       }
-      const trackingCode = String(data.trackingCode || `${carrier}-${order.orderCode.slice(-6)}`);
+      const trackingCode = String(data.trackingCode);
       persistOrders(
         orders.map((o) =>
           o.id === order.id
@@ -653,7 +653,7 @@ export function OrdersAndLabelsTab({
                 ...o,
                 carrier,
                 trackingCode,
-                status: "shipping",
+                status: data.simulated ? o.status : "shipping",
               }
             : o,
         ),
