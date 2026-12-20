@@ -1,7 +1,7 @@
 {
   "name": "socialflow",
   "private": true,
-  "version": "1.2.1-rc.1",
+  "version": "1.2.2-rc.1",
   "type": "module",
   "engines": {
     "node": "22.x"
@@ -14,7 +14,10 @@
     "clean": "rm -rf dist server.js",
     "lint": "npx eslint firestore.rules && tsc --noEmit",
     "typecheck": "tsc --noEmit",
-    "test": "NODE_ENV=test tsx --test tests/v12.test.ts"
+    "test": "NODE_ENV=test tsx --test tests/v12.test.ts",
+    "test:integration": "NODE_ENV=test tsx --test tests/integration/firestoreQueue.integration.test.ts",
+    "test:emulator": "tsx --test tests/emulator/firestoreQueue.emulator.test.ts",
+    "test:smoke": "tsx --test tests/smoke/serverSmoke.test.ts"
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
@@ -26,6 +29,7 @@
     "eslint": "^10.16.0",
     "express": "^4.21.2",
     "firebase": "^13.4.0",
+    "firebase-admin": "^14.7.0",
     "jspdf": "^4.2.1",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",

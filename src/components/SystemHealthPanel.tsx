@@ -23,13 +23,17 @@ interface SystemHealthPayload {
   cronEnabled: boolean;
   persistence: {
     backend: string;
+    code?: string;
     durable: boolean;
     configurationRequired?: boolean;
     filePath: string | null;
+    databaseId?: string | null;
+    emulatorActive?: boolean;
     lastPersistedAt: string | null;
     lastError: string | null;
     message?: string;
   };
+  firestoreStatus?: string;
   scheduler: {
     lastSweepAt: string | null;
     lastSuccessfulCronAt: string | null;
@@ -38,6 +42,12 @@ interface SystemHealthPayload {
     schedulerDelayMs?: number | null;
     workerHealth?: string;
     schedulerMode?: string;
+    ready24x7?: boolean;
+    actualFrequencySeconds?: number | null;
+    backlogRemaining?: number;
+    stalled?: boolean;
+    maxJobsPerSweep?: number;
+    maxExecutionMs?: number;
     outboundWebhookConfigured: boolean;
     shippingWebhookConfigured: boolean;
     requireCronSecret: boolean;
@@ -225,7 +235,7 @@ export function SystemHealthPanel({ lang }: { lang: Language }) {
           </div>
           <div>
             <h3 className="text-sm font-semibold text-slate-900">
-              {isVi ? "Sức khỏe Hệ thống & Hàng đợi V1.2.1" : "V1.2.1 System Health & Queue"}
+              {isVi ? "Sức khỏe Hệ thống & Hàng đợi V1.2.2" : "V1.2.2 System Health & Queue"}
             </h3>
             <p className="text-xs text-slate-500">
               {health
@@ -388,7 +398,25 @@ export function SystemHealthPanel({ lang }: { lang: Language }) {
               <strong>{isVi ? "Lần thử lại" : "Retries"}:</strong> {health.counters.totalRetries}
             </span>
             <span>
-              <strong>{isVi ? "Chế độ" : "Mode"}:</strong> {health.executionMode.toUpperCase()}
+              <strong>{isVi ? "24/7 Ready" : "24/7 Ready"}:</strong>{" "}
+              <span className={health.scheduler.ready24x7 ? "font-semibold text-emerald-700" : "font-semibold text-amber-700"}>
+                {health.scheduler.ready24x7 ? (isVi ? "Sẵn sàng" : "Yes") : isVi ? "Chưa sẵn sàng" : "No"}
+              </span>
+            </span>
+            <span>
+              <strong>{isVi ? "Mã lưu trữ" : "Storage code"}:</strong>{" "}
+              {health.firestoreStatus || health.persistence.code || health.persistence.backend}
+            </span>
+            <span>
+              <strong>{isVi ? "Backlog" : "Backlog"}:</strong> {health.scheduler.backlogRemaining ?? 0}
+            </span>
+            <span>
+              <strong>{isVi ? "Chu kỳ thực tế" : "Actual cadence"}:</strong>{" "}
+              {health.scheduler.actualFrequencySeconds ? `${health.scheduler.actualFrequencySeconds}s` : "—"}
+            </span>
+            <span>
+              <strong>{isVi ? "Giới hạn lượt" : "Batch/Budget"}:</strong>{" "}
+              {health.scheduler.maxJobsPerSweep ?? 5} / {Math.round((health.scheduler.maxExecutionMs ?? 20000) / 1000)}s
             </span>
           </div>
 

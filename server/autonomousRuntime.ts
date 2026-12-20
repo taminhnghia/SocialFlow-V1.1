@@ -16,9 +16,15 @@ import {
 import {
   MemoryQueueRepository,
   resolveDefaultQueueRepository,
+  type PersistedJobRecord,
+  type PersistedWorkspaceSettings,
   type QueueRepository,
   type QueueRepositoryStatus,
 } from "./persistence/queueRepository";
+import {
+  evaluateSchedulerAdapterStatus,
+  resolveSchedulerAdapterConfig,
+} from "./scheduler/schedulerAdapter";
 import { IdempotencyRegistry, normalizeIdempotencyKey } from "./utils/orderReliability";
 import { logStructured } from "./utils/structuredLogger";
 
@@ -145,6 +151,12 @@ export interface SchedulerHealth {
   workspaceCount: number;
   queueStorage: QueueRepositoryStatus;
   warning: string | null;
+  ready24x7: boolean;
+  actualFrequencySeconds: number | null;
+  backlogRemaining: number;
+  stalled: boolean;
+  maxJobsPerSweep: number;
+  maxExecutionMs: number;
 }
 
 export interface AutonomousRuntimeState {
@@ -519,13 +531,28 @@ function getBucket(workspaceId?: string | null): WorkspaceQueueBucket {
   return bucket;
 }
 
-function persist(): void {
+let recentRunTimestamps: number[] = [];
+let lastBacklogRemaining = 0;
+let lastPersistOk = true;
+let lastPersistError: string | null = null;
+
+function persist(): boolean {
   const status = queueRepository.getStatus();
-  if (process.env.NODE_ENV === "test" && status.backend === "memory-ephemeral") {
-    queueRepository.saveAll(rootState);
-    return;
+  if (status.backend === "firestore") {
+    // Firestore uses explicit async document writes; never fake synchronous success.
+    return false;
   }
-  queueRepository.saveAll(rootState);
+  const ok = queueRepository.saveAll(rootState);
+  lastPersistOk = ok;
+  lastPersistError = ok ? null : queueRepository.getStatus().lastError || "Persist failed";
+  return ok;
+}
+
+function recordSweepTimestamp(nowMs: number): void {
+  recentRunTimestamps.push(nowMs);
+  if (recentRunTimestamps.length > 20) {
+    recentRunTimestamps = recentRunTimestamps.slice(-20);
+  }
 }
 
 function pushLog(
@@ -547,32 +574,12 @@ function pushLog(
   }
 }
 
-function resolveSchedulerMode(): { mode: SchedulerMode; intervalMs: number | null } {
-  if (process.env.SCHEDULER_MODE === "external-cron") {
-    return { mode: "external-cron", intervalMs: null };
-  }
-  if (process.env.VERCEL) {
-    return { mode: "vercel-cron-daily", intervalMs: VERCEL_DAILY_INTERVAL_MS };
-  }
-  return { mode: "node-interval", intervalMs: NODE_SWEEP_INTERVAL_MS };
-}
-
-function computeNextVercelDailyUtcIso(nowMs: number): string {
-  const d = new Date(nowMs);
-  const next = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 1, 0, 0, 0));
-  if (next.getTime() <= nowMs) {
-    next.setUTCDate(next.getUTCDate() + 1);
-  }
-  return next.toISOString();
-}
-
 export function getSchedulerHealth(options?: {
   workspaceId?: string;
   nowMs?: number;
 }): SchedulerHealth {
   const nowMs = options?.nowMs ?? Date.now();
   const storageStatus = queueRepository.getStatus();
-  const { mode, intervalMs } = resolveSchedulerMode();
 
   const targetBuckets = options?.workspaceId
     ? [getBucket(options.workspaceId)]
@@ -602,51 +609,55 @@ export function getSchedulerHealth(options?: {
     }
   }
 
-  let nextExpectedExecution: string | null = null;
-  if (mode === "node-interval" && intervalMs) {
-    const baseMs = rootState.lastCronExecution ? Date.parse(rootState.lastCronExecution) : nowMs;
-    nextExpectedExecution = new Date((Number.isFinite(baseMs) ? baseMs : nowMs) + intervalMs).toISOString();
-  } else if (mode === "vercel-cron-daily") {
-    nextExpectedExecution = computeNextVercelDailyUtcIso(nowMs);
-  }
+  const adapterStatus = evaluateSchedulerAdapterStatus({
+    lastCronExecution: rootState.lastCronExecution,
+    lastSuccessfulExecution: rootState.lastSuccessfulExecution,
+    previousRunTimestamps: recentRunTimestamps,
+    overdueJobs,
+    maxDelayMs,
+    backlogRemaining: lastBacklogRemaining,
+    workerStopped,
+    queueStorage: storageStatus,
+    nowMs,
+  });
 
   let workerHealth: WorkerHealthState = "healthy";
-  const warnings: string[] = [];
-
   if (storageStatus.configurationRequired) {
     workerHealth = "configuration_required";
-    warnings.push(
-      "Hàng đợi bền vững chưa được cấu hình (configuration_required) — không fallback âm thầm về RAM.",
-    );
-  } else if (workerStopped) {
+  } else if (workerStopped || adapterStatus.stalled) {
     workerHealth = "stopped";
-    warnings.push("Worker lập lịch đang dừng.");
-  } else if (mode === "vercel-cron-daily") {
+  } else if (
+    adapterStatus.mode === "vercel-cron-daily" ||
+    !lastPersistOk ||
+    (overdueJobs > 0 && maxDelayMs > 5 * 60_000)
+  ) {
     workerHealth = "degraded";
-    warnings.push(
-      "Vercel Cron hiện chạy 1 lần/ngày (0 1 * * * UTC). Để lập lịch nhiều lần/ngày, cấu hình external scheduler hoặc Node.js long-running worker (xem docs/SCHEDULER_DEPLOYMENT.md).",
-    );
-  } else if (overdueJobs > 0 && maxDelayMs > 5 * 60_000) {
-    workerHealth = "degraded";
-    warnings.push(`Có ${overdueJobs} tác vụ quá hạn (trễ tối đa ${Math.round(maxDelayMs / 60_000)} phút).`);
   }
 
-  if (overdueJobs > 0 && workerHealth === "healthy") {
-    warnings.push(`Có ${overdueJobs} tác vụ đến hạn đang chờ lượt quét tiếp theo.`);
+  const extraWarnings: string[] = [];
+  if (adapterStatus.warning) extraWarnings.push(adapterStatus.warning);
+  if (!lastPersistOk && lastPersistError) {
+    extraWarnings.push(`Last persistence write failed: ${lastPersistError}`);
   }
 
   return {
     lastCronExecution: rootState.lastCronExecution,
     lastSuccessfulExecution: rootState.lastSuccessfulExecution,
-    nextExpectedExecution,
+    nextExpectedExecution: adapterStatus.nextExpectedExecution,
     overdueJobs,
     schedulerDelayMs: overdueJobs > 0 ? maxDelayMs : null,
     workerHealth,
-    schedulerMode: mode,
-    intervalMs,
+    schedulerMode: adapterStatus.mode,
+    intervalMs: adapterStatus.intervalMs,
     workspaceCount: Object.keys(rootState.workspaces).length,
     queueStorage: storageStatus,
-    warning: warnings.length > 0 ? warnings.join(" ") : null,
+    warning: extraWarnings.length > 0 ? extraWarnings.join(" ") : null,
+    ready24x7: adapterStatus.ready24x7 && lastPersistOk,
+    actualFrequencySeconds: adapterStatus.actualFrequencySeconds,
+    backlogRemaining: adapterStatus.backlogRemaining,
+    stalled: adapterStatus.stalled,
+    maxJobsPerSweep: adapterStatus.maxJobsPerSweep,
+    maxExecutionMs: adapterStatus.maxExecutionMs,
   };
 }
 
@@ -1894,6 +1905,10 @@ export function resetAutonomousRuntimeForTest(options?: {
 }): void {
   queueRepository = options?.repository ?? new MemoryQueueRepository<PersistedMultiWorkspaceSnapshot>("test");
   workerStopped = false;
+  recentRunTimestamps = [];
+  lastBacklogRemaining = 0;
+  lastPersistOk = true;
+  lastPersistError = null;
   rootState = options?.repository ? hydrateState(queueRepository) : createDefaultMultiSnapshot();
   if (!options?.repository) {
     bankRefRegistries.clear();
@@ -1903,3 +1918,760 @@ export function resetAutonomousRuntimeForTest(options?: {
     getBucket(DEFAULT_WORKSPACE_ID).executionMode = options.executionMode;
   }
 }
+
+// =====================================================================
+// V1.2.2 ASYNC REPOSITORY-BACKED RUNTIME (FIRESTORE / FILE / MEMORY)
+// =====================================================================
+
+export function getActiveQueueRepository(): QueueRepository<PersistedMultiWorkspaceSnapshot> {
+  return queueRepository;
+}
+
+function bucketToPersistedSettings(bucket: WorkspaceQueueBucket): PersistedWorkspaceSettings {
+  return {
+    workspaceId: bucket.workspaceId,
+    executionMode: bucket.executionMode,
+    workspaceTimezone: bucket.workspaceTimezone,
+    cronEnabled: bucket.cronEnabled,
+    outboundWebhookUrl: bucket.outboundWebhookUrl,
+    shippingWebhookUrl: bucket.shippingWebhookUrl,
+    lastSweepAt: bucket.lastSweepAt,
+    lastSuccessfulCronAt: bucket.lastSuccessfulCronAt,
+    totalDispatched: bucket.totalDispatched,
+    totalPublished: bucket.totalPublished,
+    totalSimulated: bucket.totalSimulated,
+    totalRetries: bucket.totalRetries,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function applyPersistedWorkspaceToBucket(
+  bucket: WorkspaceQueueBucket,
+  settings: PersistedWorkspaceSettings | null,
+  jobs: PersistedJobRecord[],
+  logs: CronLogEntry[],
+): void {
+  if (settings) {
+    bucket.executionMode = settings.executionMode === "live" ? "live" : "demo";
+    bucket.workspaceTimezone = settings.workspaceTimezone || DEFAULT_WORKSPACE_TIMEZONE;
+    bucket.cronEnabled = typeof settings.cronEnabled === "boolean" ? settings.cronEnabled : true;
+    bucket.outboundWebhookUrl = settings.outboundWebhookUrl || "";
+    bucket.shippingWebhookUrl = settings.shippingWebhookUrl || "";
+    bucket.lastSweepAt = settings.lastSweepAt || null;
+    bucket.lastSuccessfulCronAt = settings.lastSuccessfulCronAt || null;
+    bucket.totalDispatched = Number(settings.totalDispatched) || 0;
+    bucket.totalPublished = Number(settings.totalPublished) || 0;
+    bucket.totalSimulated = Number(settings.totalSimulated) || 0;
+    bucket.totalRetries = Number(settings.totalRetries) || 0;
+  }
+  bucket.jobs = jobs.map((j) =>
+    normalizeJobRecord(j as unknown as CronDispatchJob, bucket.workspaceId, bucket.workspaceTimezone),
+  );
+  if (logs.length > 0) {
+    bucket.logs = logs.slice(0, MAX_LOGS);
+  }
+}
+
+export async function initializeAutonomousRuntime(): Promise<QueueRepositoryStatus> {
+  const status = await queueRepository.initialize();
+  if (status.backend === "firestore" && status.durable) {
+    const wsIds = await queueRepository.listWorkspaces();
+    for (const wsId of wsIds.slice(0, 50)) {
+      await hydrateWorkspaceFromRepository(wsId);
+    }
+  }
+  return status;
+}
+
+export async function hydrateWorkspaceFromRepository(workspaceId?: string): Promise<WorkspaceQueueBucket> {
+  const wsId = sanitizeWorkspaceId(workspaceId);
+  const bucket = getBucket(wsId);
+  const status = queueRepository.getStatus();
+  if (status.backend === "firestore" && status.durable) {
+    const loaded = await queueRepository.loadWorkspace(wsId);
+    applyPersistedWorkspaceToBucket(bucket, loaded.settings, loaded.jobs, loaded.logs as CronLogEntry[]);
+  }
+  return bucket;
+}
+
+export async function getAutonomousRuntimeStatusAsync(workspaceId?: string): Promise<AutonomousRuntimeState> {
+  const wsId = sanitizeWorkspaceId(workspaceId);
+  if (queueRepository.getStatus().backend === "firestore") {
+    await hydrateWorkspaceFromRepository(wsId);
+  }
+  return getAutonomousRuntimeStatus(wsId);
+}
+
+export async function listJobsFilteredAsync(filter?: {
+  status?: string;
+  workspaceId?: string;
+}): Promise<CronDispatchJob[]> {
+  if (queueRepository.getStatus().backend === "firestore") {
+    if (filter?.workspaceId) {
+      const wsId = sanitizeWorkspaceId(filter.workspaceId);
+      const jobs = await queueRepository.listJobs(wsId, { status: filter.status });
+      return jobs.map((j) =>
+        normalizeJobRecord(j as unknown as CronDispatchJob, wsId, getBucket(wsId).workspaceTimezone),
+      );
+    }
+    const wsIds = await queueRepository.listWorkspaces();
+    const all: CronDispatchJob[] = [];
+    for (const wsId of wsIds) {
+      const jobs = await queueRepository.listJobs(wsId, { status: filter?.status });
+      for (const j of jobs) {
+        all.push(normalizeJobRecord(j as unknown as CronDispatchJob, wsId, getBucket(wsId).workspaceTimezone));
+      }
+    }
+    return all;
+  }
+  return listJobsFiltered(filter);
+}
+
+export async function setExecutionModeAsync(
+  mode: ExecutionMode,
+  workspaceId?: string,
+): Promise<{
+  ok: boolean;
+  errorCode?: string;
+  error?: string;
+  runtime: AutonomousRuntimeState;
+}> {
+  const wsId = sanitizeWorkspaceId(workspaceId);
+  const storageStatus = queueRepository.getStatus();
+  if (mode === "live" && (storageStatus.configurationRequired || (storageStatus.backend === "firestore" && !storageStatus.durable))) {
+    return {
+      ok: false,
+      errorCode: "configuration_required",
+      error: storageStatus.message,
+      runtime: getAutonomousRuntimeStatus(wsId),
+    };
+  }
+  const bucket = await hydrateWorkspaceFromRepository(wsId);
+  bucket.executionMode = mode === "live" ? "live" : "demo";
+  const logEntry: CronLogEntry = {
+    id: `clog-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    timestamp: new Date().toLocaleTimeString("vi-VN"),
+    level: "info",
+    workspaceId: wsId,
+    message:
+      bucket.executionMode === "live"
+        ? `Chuyển workspace "${wsId}" sang LIVE MODE (yêu cầu kết nối & lưu trữ bền vững).`
+        : `Chuyển workspace "${wsId}" sang DEMO MODE.`,
+  };
+  pushLog(bucket, "info", logEntry.message);
+  if (storageStatus.backend === "firestore") {
+    const saved = await queueRepository.saveWorkspaceSettings(wsId, bucketToPersistedSettings(bucket));
+    if (!saved.ok) {
+      lastPersistOk = false;
+      lastPersistError = saved.error || saved.errorCode || "FIRESTORE_WRITE_FAILED";
+      return {
+        ok: false,
+        errorCode: saved.errorCode || "FIRESTORE_WRITE_FAILED",
+        error: saved.error || "Failed to persist workspace execution mode to Firestore.",
+        runtime: getAutonomousRuntimeStatus(wsId),
+      };
+    }
+    lastPersistOk = true;
+    lastPersistError = null;
+    await queueRepository.appendLog(wsId, logEntry);
+  } else {
+    persist();
+  }
+  return { ok: true, runtime: getAutonomousRuntimeStatus(wsId) };
+}
+
+export async function syncCronQueueAsync(payload: {
+  cronEnabled?: boolean;
+  executionMode?: ExecutionMode;
+  workspaceTimezone?: string;
+  workspaceId?: string;
+  ownerId?: string;
+  outboundWebhookUrl?: string;
+  shippingWebhookUrl?: string;
+  posts?: {
+    id: string;
+    title: string;
+    content: string;
+    targetPage: string;
+    platform: string;
+    scheduledAt: string;
+    status: string;
+    idempotencyKey?: string;
+  }[];
+}): Promise<{
+  ok: boolean;
+  errorCode?: string;
+  error?: string;
+  runtime: AutonomousRuntimeState;
+}> {
+  const wsId = sanitizeWorkspaceId(payload.workspaceId);
+  const storageStatus = queueRepository.getStatus();
+  const bucket = await hydrateWorkspaceFromRepository(wsId);
+  const targetMode =
+    payload.executionMode === "live" || payload.executionMode === "demo"
+      ? payload.executionMode
+      : bucket.executionMode;
+
+  // Reject unpersisted Live Mode syncs honestly instead of pretending jobs are durably saved.
+  if (
+    targetMode === "live" &&
+    (storageStatus.configurationRequired || (storageStatus.backend === "firestore" && !storageStatus.durable))
+  ) {
+    return {
+      ok: false,
+      errorCode: "configuration_required",
+      error: `Cannot save LIVE MODE jobs without durable queue storage (${storageStatus.code}). ${storageStatus.message}`,
+      runtime: getAutonomousRuntimeStatus(wsId),
+    };
+  }
+
+  if (storageStatus.backend === "configuration_required" && Array.isArray(payload.posts) && payload.posts.length > 0) {
+    return {
+      ok: false,
+      errorCode: "configuration_required",
+      error: storageStatus.message,
+      runtime: getAutonomousRuntimeStatus(wsId),
+    };
+  }
+
+  // Apply settings updates in-bucket
+  if (typeof payload.cronEnabled === "boolean") bucket.cronEnabled = payload.cronEnabled;
+  if (payload.executionMode === "demo" || payload.executionMode === "live") {
+    bucket.executionMode = payload.executionMode;
+  }
+  if (typeof payload.workspaceTimezone === "string" && payload.workspaceTimezone.trim()) {
+    bucket.workspaceTimezone = payload.workspaceTimezone.trim().slice(0, 64);
+  }
+  if (typeof payload.outboundWebhookUrl === "string") {
+    const cleanUrl = payload.outboundWebhookUrl.trim();
+    if (!cleanUrl) bucket.outboundWebhookUrl = "";
+    else if (isSafeUrlValidator(cleanUrl)) bucket.outboundWebhookUrl = cleanUrl.slice(0, 500);
+  }
+  if (typeof payload.shippingWebhookUrl === "string") {
+    const cleanShipUrl = payload.shippingWebhookUrl.trim();
+    if (!cleanShipUrl) bucket.shippingWebhookUrl = "";
+    else if (isSafeUrlValidator(cleanShipUrl)) bucket.shippingWebhookUrl = cleanShipUrl.slice(0, 500);
+  }
+
+  if (storageStatus.backend === "firestore") {
+    const settingsRes = await queueRepository.saveWorkspaceSettings(wsId, bucketToPersistedSettings(bucket));
+    if (!settingsRes.ok) {
+      lastPersistOk = false;
+      lastPersistError = settingsRes.error || settingsRes.errorCode || "FIRESTORE_WRITE_FAILED";
+      return {
+        ok: false,
+        errorCode: settingsRes.errorCode || "FIRESTORE_WRITE_FAILED",
+        error: settingsRes.error || "Failed to save workspace settings to Firestore.",
+        runtime: getAutonomousRuntimeStatus(wsId),
+      };
+    }
+
+    if (Array.isArray(payload.posts)) {
+      const ownerId = String(payload.ownerId || "system").slice(0, 64);
+      const nowIso = new Date().toISOString();
+      const incomingRecords: PersistedJobRecord[] = payload.posts
+        .slice(0, MAX_JOBS)
+        .filter((p) => Boolean(String(p.id || "").trim()))
+        .map((p) => {
+          const id = String(p.id).trim().slice(0, 80);
+          const scheduledAt = String(p.scheduledAt || "").slice(0, 40);
+          return {
+            id,
+            jobId: id,
+            workspaceId: wsId,
+            ownerId,
+            type: "social_post",
+            provider: String(p.platform || "webhook").slice(0, 40),
+            title: String(p.title || "Bài viết tự động").slice(0, 180),
+            content: String(p.content || "").slice(0, 3000),
+            targetPage: String(p.targetPage || "SocialFlow Page").slice(0, 120),
+            platform: String(p.platform || "facebook").slice(0, 40),
+            scheduledAt,
+            scheduledAtUtcMs: parseScheduledAtToUtcMs(scheduledAt, bucket.workspaceTimezone),
+            status: p.status === "published" ? "published" : "queued",
+            executionMode: bucket.executionMode,
+            attempts: 0,
+            retryCount: 0,
+            maxAttempts: DEFAULT_MAX_ATTEMPTS,
+            leaseUntil: null,
+            workerId: null,
+            idempotencyKey: normalizeIdempotencyKey(p.idempotencyKey) || `${wsId}:${id}:${scheduledAt}`,
+            correlationId: crypto.randomUUID(),
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          };
+        });
+
+      const syncRes = await queueRepository.syncWorkspaceJobs(wsId, incomingRecords, {
+        protectedStatuses: PROTECTED_SYNC_STATUSES,
+      });
+      if (!syncRes.ok) {
+        lastPersistOk = false;
+        lastPersistError = syncRes.error || syncRes.errorCode || "FIRESTORE_WRITE_FAILED";
+        return {
+          ok: false,
+          errorCode: syncRes.errorCode || "FIRESTORE_WRITE_FAILED",
+          error: syncRes.error || "Failed to sync jobs to Firestore.",
+          runtime: getAutonomousRuntimeStatus(wsId),
+        };
+      }
+      bucket.jobs = syncRes.jobs.map((j) =>
+        normalizeJobRecord(j as unknown as CronDispatchJob, wsId, bucket.workspaceTimezone),
+      );
+      lastPersistOk = true;
+      lastPersistError = null;
+      await queueRepository.appendLog(wsId, {
+        id: `clog-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        timestamp: new Date().toLocaleTimeString("vi-VN"),
+        level: "info",
+        workspaceId: wsId,
+        message: `Đã đồng bộ ${bucket.jobs.length} tác vụ xuống Firestore (${bucket.executionMode.toUpperCase()}).`,
+      });
+    }
+
+    return { ok: true, runtime: getAutonomousRuntimeStatus(wsId) };
+  }
+
+  // File / Memory backend path
+  const updated = syncCronQueue(payload);
+  return {
+    ok: lastPersistOk,
+    errorCode: lastPersistOk ? undefined : "FILE_WRITE_FAILED",
+    error: lastPersistOk ? undefined : lastPersistError || "Failed to persist queue",
+    runtime: updated,
+  };
+}
+
+/**
+ * Authoritative async cron sweep using QueueRepository transactions.
+ * NEVER holds a Firestore transaction open while performing outbound HTTP requests.
+ */
+export async function runCronSweepAsync(options?: {
+  workspaceId?: string;
+  forceNextOne?: boolean;
+  nowMs?: number;
+  maxBatch?: number;
+  maxExecutionMs?: number;
+  workerId?: string;
+  fetcher?: typeof dispatchOutboundWebhook;
+}): Promise<{
+  sweptAt: string;
+  executionMode: ExecutionMode;
+  dispatchedIds: string[];
+  simulatedIds: string[];
+  configRequiredIds: string[];
+  failedIds: string[];
+  retryIds: string[];
+  skippedLeaseIds: string[];
+  firedRoutines: DailyRoutineId[];
+  sweptWorkspaces: string[];
+  backlogRemaining: number;
+  storageCode: string;
+}> {
+  const storageStatus = queueRepository.getStatus();
+  const cfg = resolveSchedulerAdapterConfig();
+  const nowMs = options?.nowMs ?? Date.now();
+  const startWallMs = Date.now();
+  const sweptAt = new Date(nowMs).toISOString();
+  const workerId = options?.workerId || DEFAULT_WORKER_ID;
+  const maxBatch = Math.min(20, Math.max(1, options?.maxBatch ?? (options?.forceNextOne ? 1 : cfg.maxJobsPerSweep)));
+  const maxExecutionMs = Math.max(1000, options?.maxExecutionMs ?? cfg.maxExecutionMs);
+
+  rootState.lastCronExecution = sweptAt;
+  recordSweepTimestamp(nowMs);
+
+  if (storageStatus.backend !== "firestore") {
+    const syncRes = await runCronSweep({
+      workspaceId: options?.workspaceId,
+      forceNextOne: options?.forceNextOne,
+      nowMs,
+      maxBatch,
+      workerId,
+    });
+    return {
+      ...syncRes,
+      failedIds: [],
+      retryIds: [],
+      skippedLeaseIds: [],
+      backlogRemaining: lastBacklogRemaining,
+      storageCode: storageStatus.code,
+    };
+  }
+
+  const dispatchedIds: string[] = [];
+  const simulatedIds: string[] = [];
+  const configRequiredIds: string[] = [];
+  const failedIds: string[] = [];
+  const retryIds: string[] = [];
+  const skippedLeaseIds: string[] = [];
+  const firedRoutines: DailyRoutineId[] = [];
+  const sweptWorkspacesSet = new Set<string>();
+
+  if (!storageStatus.durable) {
+    return {
+      sweptAt,
+      executionMode: getBucket(options?.workspaceId).executionMode,
+      dispatchedIds,
+      simulatedIds,
+      configRequiredIds,
+      failedIds,
+      retryIds,
+      skippedLeaseIds,
+      firedRoutines,
+      sweptWorkspaces: [],
+      backlogRemaining: 0,
+      storageCode: storageStatus.code,
+    };
+  }
+
+  // Pull up to maxBatch + 20 due jobs to measure remaining backlog accurately
+  let candidates: PersistedJobRecord[] = [];
+  if (options?.forceNextOne) {
+    const wsId = sanitizeWorkspaceId(options.workspaceId);
+    const wsJobs = await queueRepository.listJobs(wsId);
+    candidates = wsJobs.filter((j) => isClaimableJobStatus(j.status as AutomationJobStatus));
+  } else {
+    candidates = await queueRepository.listDueJobs({
+      nowMs,
+      workspaceId: options?.workspaceId ? sanitizeWorkspaceId(options.workspaceId) : undefined,
+      limit: maxBatch + 25,
+    });
+  }
+
+  const toProcess = candidates.slice(0, maxBatch);
+  let processedCount = 0;
+
+  for (const candidate of toProcess) {
+    if (Date.now() - startWallMs >= maxExecutionMs) {
+      break;
+    }
+    const wsId = sanitizeWorkspaceId(candidate.workspaceId);
+    sweptWorkspacesSet.add(wsId);
+
+    // 1. Atomic Firestore transaction claim (never held during HTTP call!)
+    const claim = await queueRepository.claimJobAtomic({
+      workspaceId: wsId,
+      jobId: candidate.jobId || candidate.id,
+      workerId,
+      nowMs,
+      leaseMs: WORKER_LEASE_MS,
+    });
+    if (!claim.claimed || !claim.job) {
+      skippedLeaseIds.push(candidate.jobId || candidate.id);
+      continue;
+    }
+
+    processedCount += 1;
+    const bucket = await hydrateWorkspaceFromRepository(wsId);
+    if (!bucket.cronEnabled && !options?.forceNextOne) {
+      await queueRepository.scheduleRetry({
+        workspaceId: wsId,
+        jobId: claim.job.jobId,
+        workerId,
+        nextRetryAt: new Date(nowMs + 60_000).toISOString(),
+        error: "Workspace cron paused",
+        nowMs,
+      });
+      continue;
+    }
+
+    const jobId = claim.job.jobId;
+    const attempts = (Number(claim.job.attempts) || 0) + 1;
+    const maxAttempts = Number(claim.job.maxAttempts) || DEFAULT_MAX_ATTEMPTS;
+
+    // 2. Demo mode executes safely as `simulated`
+    if (bucket.executionMode === "demo") {
+      const done = await queueRepository.completeJob({
+        workspaceId: wsId,
+        jobId,
+        workerId,
+        nextStatus: "simulated",
+        patch: {
+          attempts,
+          retryCount: Math.max(0, attempts - 1),
+          executionMode: "demo",
+          completedAt: new Date(nowMs).toISOString(),
+          lastError: undefined,
+          errorCategory: undefined,
+          lastOutcome: "[DEMO MODE · Mô phỏng] Tác vụ đã chạy mô phỏng thành công.",
+        },
+        nowMs,
+      });
+      if (done.ok) {
+        simulatedIds.push(jobId);
+        bucket.totalSimulated += 1;
+        await queueRepository.saveWorkspaceSettings(wsId, bucketToPersistedSettings(bucket));
+      }
+      continue;
+    }
+
+    // 3. Live mode requires configured outbound HTTPS webhook
+    const hasWebhook = Boolean(bucket.outboundWebhookUrl && isSafeUrlValidator(bucket.outboundWebhookUrl));
+    if (!hasWebhook) {
+      const done = await queueRepository.completeJob({
+        workspaceId: wsId,
+        jobId,
+        workerId,
+        nextStatus: "configuration_required",
+        patch: {
+          attempts,
+          retryCount: Math.max(0, attempts - 1),
+          executionMode: "live",
+          errorCategory: "configuration",
+          lastError: "Chưa cấu hình URL Webhook hoặc kết nối nền tảng chính thức (LIVE MODE).",
+          lastOutcome: "Cần cấu hình kết nối trước khi chạy thật.",
+        },
+        nowMs,
+      });
+      if (done.ok) configRequiredIds.push(jobId);
+      continue;
+    }
+
+    // 4. Perform external HTTP request OUTSIDE any transaction
+    const doFetch = options?.fetcher ?? dispatchOutboundWebhook;
+    const res = await doFetch(
+      bucket.outboundWebhookUrl,
+      "cron.post_dispatched",
+      {
+        job: {
+          jobId,
+          workspaceId: wsId,
+          title: claim.job.title,
+          content: claim.job.content,
+          targetPage: claim.job.targetPage,
+          platform: claim.job.platform,
+          scheduledAt: claim.job.scheduledAt,
+          executionMode: "live",
+        },
+      },
+      {
+        idempotencyKey: typeof claim.job.idempotencyKey === "string" ? claim.job.idempotencyKey : `${wsId}:${jobId}`,
+        correlationId: typeof claim.job.correlationId === "string" ? claim.job.correlationId : crypto.randomUUID(),
+      },
+    );
+
+    const finishMs = Date.now();
+    if (res.ok) {
+      const confirmedFlag = res.body?.confirmed === true;
+      const extPostId =
+        typeof res.body?.externalPostId === "string" && res.body.externalPostId.trim()
+          ? res.body.externalPostId.trim().slice(0, 120)
+          : undefined;
+      const extPostUrl =
+        typeof res.body?.externalPostUrl === "string" && /^https:\/\//i.test(res.body.externalPostUrl)
+          ? res.body.externalPostUrl.trim().slice(0, 300)
+          : undefined;
+      const finishIso = new Date(finishMs).toISOString();
+
+      const nextStatus = confirmedFlag && extPostId ? "published" : "dispatched";
+      const done = await queueRepository.completeJob({
+        workspaceId: wsId,
+        jobId,
+        workerId,
+        nextStatus,
+        patch: {
+          attempts,
+          retryCount: Math.max(0, attempts - 1),
+          executionMode: "live",
+          dispatchedAt: finishIso,
+          ...(extPostId ? { externalPostId: extPostId } : {}),
+          ...(extPostUrl ? { externalPostUrl: extPostUrl } : {}),
+          ...(nextStatus === "published"
+            ? { publishedAt: finishIso, confirmedAt: finishIso, completedAt: finishIso }
+            : {}),
+          lastError: undefined,
+          errorCategory: undefined,
+          lastOutcome:
+            nextStatus === "published"
+              ? `Đã xuất bản thật & xác nhận từ nền tảng (ID: ${extPostId})`
+              : `Đã gửi tới Webhook (HTTP ${res.status}) — chờ xác nhận cuối.`,
+        },
+        nowMs: finishMs,
+      });
+      if (done.ok) {
+        dispatchedIds.push(jobId);
+        bucket.totalDispatched += 1;
+        if (nextStatus === "published") bucket.totalPublished += 1;
+        await queueRepository.saveWorkspaceSettings(wsId, bucketToPersistedSettings(bucket));
+      }
+      continue;
+    }
+
+    const category = classifyDeliveryError({
+      httpStatus: res.status,
+      errorMessage: res.networkError,
+      timedOut: res.timedOut,
+    });
+    const reason = res.networkError || `HTTP ${res.status}`;
+
+    if (category === "unknown_delivery") {
+      await queueRepository.completeJob({
+        workspaceId: wsId,
+        jobId,
+        workerId,
+        nextStatus: "confirmation_pending",
+        patch: {
+          attempts,
+          retryCount: Math.max(0, attempts - 1),
+          errorCategory: category,
+          lastError: reason,
+          lastOutcome: `Kết quả gửi chưa xác định (${reason}) — chờ đối soát.`,
+        },
+        nowMs: finishMs,
+      });
+    } else if (category === "authentication" || category === "configuration") {
+      const done = await queueRepository.completeJob({
+        workspaceId: wsId,
+        jobId,
+        workerId,
+        nextStatus: "configuration_required",
+        patch: {
+          attempts,
+          retryCount: Math.max(0, attempts - 1),
+          errorCategory: category,
+          lastError: reason,
+          lastOutcome: `Lỗi xác thực/cấu hình (${reason}).`,
+        },
+        nowMs: finishMs,
+      });
+      if (done.ok) configRequiredIds.push(jobId);
+    } else if (isRetryableErrorCategory(category) && attempts < maxAttempts) {
+      const delayMs = computeBackoffDelayMs({
+        attempt: attempts,
+        retryAfterHeader: res.retryAfterHeader,
+        nowMs: finishMs,
+      });
+      const retried = await queueRepository.scheduleRetry({
+        workspaceId: wsId,
+        jobId,
+        workerId,
+        nextRetryAt: new Date(finishMs + delayMs).toISOString(),
+        error: reason,
+        errorCategory: category,
+        patch: { attempts, retryCount: Math.max(0, attempts - 1) },
+        nowMs: finishMs,
+      });
+      if (retried.ok) {
+        retryIds.push(jobId);
+        bucket.totalRetries += 1;
+        await queueRepository.saveWorkspaceSettings(wsId, bucketToPersistedSettings(bucket));
+      }
+    } else {
+      const failed = await queueRepository.failJob({
+        workspaceId: wsId,
+        jobId,
+        workerId,
+        error: reason,
+        errorCategory: category,
+        patch: { attempts, retryCount: Math.max(0, attempts - 1) },
+        nowMs: finishMs,
+      });
+      if (failed.ok) failedIds.push(jobId);
+    }
+  }
+
+  lastBacklogRemaining = Math.max(0, candidates.length - processedCount);
+  rootState.lastSuccessfulExecution = new Date().toISOString();
+
+  return {
+    sweptAt,
+    executionMode: getBucket(options?.workspaceId).executionMode,
+    dispatchedIds,
+    simulatedIds,
+    configRequiredIds,
+    failedIds,
+    retryIds,
+    skippedLeaseIds,
+    firedRoutines,
+    sweptWorkspaces: Array.from(sweptWorkspacesSet),
+    backlogRemaining: lastBacklogRemaining,
+    storageCode: queueRepository.getStatus().code,
+  };
+}
+
+export async function confirmJobPublishedAsync(
+  jobId: string,
+  payload: { externalPostId: string; externalPostUrl?: string },
+  workspaceId?: string,
+): Promise<CronDispatchJob | null> {
+  const wsId = sanitizeWorkspaceId(workspaceId);
+  if (queueRepository.getStatus().backend === "firestore") {
+    const existing = await queueRepository.getJob(wsId, jobId);
+    if (!existing) return null;
+    const cleanExtId = String(payload.externalPostId || "").trim().slice(0, 120);
+    if (!cleanExtId) return null;
+    if (!isValidJobTransition(existing.status as AutomationJobStatus, "published")) return null;
+    const nowIso = new Date().toISOString();
+    const updated: PersistedJobRecord = {
+      ...existing,
+      status: "published",
+      externalPostId: cleanExtId,
+      ...(payload.externalPostUrl && /^https:\/\//i.test(payload.externalPostUrl.trim())
+        ? { externalPostUrl: payload.externalPostUrl.trim().slice(0, 300) }
+        : {}),
+      publishedAt: existing.publishedAt || nowIso,
+      confirmedAt: nowIso,
+      completedAt: nowIso,
+      workerId: null,
+      leaseUntil: null,
+      lastError: undefined,
+      errorCategory: undefined,
+      lastOutcome: `Đã xác nhận xuất bản thật từ nền tảng (ID: ${cleanExtId}).`,
+      updatedAt: nowIso,
+    };
+    const res = await queueRepository.upsertJob(wsId, updated);
+    if (!res.ok) return null;
+    const bucket = await hydrateWorkspaceFromRepository(wsId);
+    return bucket.jobs.find((j) => j.id === jobId) || null;
+  }
+  return confirmJobPublished(jobId, payload, wsId);
+}
+
+export async function retryJobByIdAsync(jobId: string, workspaceId?: string): Promise<CronDispatchJob | null> {
+  const wsId = sanitizeWorkspaceId(workspaceId);
+  if (queueRepository.getStatus().backend === "firestore") {
+    const existing = await queueRepository.getJob(wsId, jobId);
+    if (!existing || existing.status === "published" || existing.status === "processing") return null;
+    const nowIso = new Date().toISOString();
+    const res = await queueRepository.upsertJob(wsId, {
+      ...existing,
+      status: "queued",
+      nextRetryAt: undefined,
+      leaseUntil: null,
+      workerId: null,
+      attempts: 0,
+      retryCount: 0,
+      lastError: undefined,
+      errorCategory: undefined,
+      lastOutcome: "Đã xếp hàng thử lại thủ công.",
+      updatedAt: nowIso,
+    });
+    if (!res.ok) return null;
+    const bucket = await hydrateWorkspaceFromRepository(wsId);
+    return bucket.jobs.find((j) => j.id === jobId) || null;
+  }
+  return retryJobById(jobId, wsId);
+}
+
+export async function cancelJobByIdAsync(jobId: string, workspaceId?: string): Promise<CronDispatchJob | null> {
+  const wsId = sanitizeWorkspaceId(workspaceId);
+  if (queueRepository.getStatus().backend === "firestore") {
+    const existing = await queueRepository.getJob(wsId, jobId);
+    if (!existing || existing.status === "published") return null;
+    const nowIso = new Date().toISOString();
+    const res = await queueRepository.upsertJob(wsId, {
+      ...existing,
+      status: "cancelled",
+      leaseUntil: null,
+      workerId: null,
+      completedAt: nowIso,
+      lastOutcome: "Đã hủy tác vụ theo yêu cầu quản trị viên.",
+      updatedAt: nowIso,
+    });
+    if (!res.ok) return null;
+    const bucket = await hydrateWorkspaceFromRepository(wsId);
+    return bucket.jobs.find((j) => j.id === jobId) || null;
+  }
+  return cancelJobById(jobId, wsId);
+}
+

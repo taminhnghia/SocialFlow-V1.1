@@ -25,12 +25,14 @@ import {
   type TtsLanguageMode,
 } from "./src/utils/ttsLanguageDetect";
 import {
-  cancelJobById,
-  confirmJobPublished,
+  cancelJobByIdAsync,
+  confirmJobPublishedAsync,
   dispatchShippingOrder,
   getAutonomousRuntimeStatus,
+  getAutonomousRuntimeStatusAsync,
   getSchedulerHealth,
-  listJobsFiltered,
+  initializeAutonomousRuntime,
+  listJobsFilteredAsync,
   markBankPaymentsReconciled,
   markInboundEventsIngested,
   markShippingEventsIngested,
@@ -38,13 +40,13 @@ import {
   recordInboundWebhookEvent,
   recordShippingStatusWebhook,
   registerSafeUrlValidator,
-  retryJobById,
-  runCronSweep,
+  retryJobByIdAsync,
+  runCronSweepAsync,
   sanitizeWorkspaceId,
-  setExecutionMode,
+  setExecutionModeAsync,
   startAutonomousCronWorker,
   stopAutonomousCronWorker,
-  syncCronQueue,
+  syncCronQueueAsync,
   triggerDailyRoutineNow,
   updateDailyRoutine,
   verifyCronSecret,
@@ -223,18 +225,38 @@ function resolveRequestWorkspaceId(
   return sanitizeWorkspaceId(candidate);
 }
 
-app.get("/api/health", (_req, res) => {
+let runtimeInitPromise: Promise<void> | null = null;
+async function ensureRuntimeInitialized(): Promise<void> {
+  if (!runtimeInitPromise) {
+    runtimeInitPromise = initializeAutonomousRuntime()
+      .then(() => undefined)
+      .catch(() => {
+        runtimeInitPromise = null;
+      });
+  }
+  await runtimeInitPromise;
+}
+
+app.use("/api/automation", async (_req, _res, next) => {
+  await ensureRuntimeInitialized();
+  next();
+});
+
+app.get("/api/health", async (_req, res) => {
+  await ensureRuntimeInitialized();
   const schedulerHealth = getSchedulerHealth();
   const runtime = getAutonomousRuntimeStatus();
   res.json({
-    status: schedulerHealth.queueStorage.configurationRequired ? "degraded" : "ok",
-    version: "1.2.1-rc.1",
+    status: schedulerHealth.queueStorage.configurationRequired || !schedulerHealth.queueStorage.durable ? "degraded" : "ok",
+    version: "1.2.2-rc.1",
     runtime: process.env.VERCEL ? "vercel-serverless" : "node-express",
     region: process.env.VERCEL_REGION || "local",
     executionMode: runtime.executionMode,
     persistenceMode: schedulerHealth.queueStorage.backend,
+    firestoreStatus: schedulerHealth.queueStorage.code,
     configurationRequired: schedulerHealth.queueStorage.configurationRequired,
-    cronReady: true,
+    cronReady: schedulerHealth.ready24x7,
+    ready24x7: schedulerHealth.ready24x7,
     webhookProxyReady: true,
     hasGeminiKey: Boolean(process.env.GEMINI_API_KEY),
     hasWebhookSecret: Boolean(process.env.INBOUND_WEBHOOK_SECRET),
@@ -247,13 +269,14 @@ app.get("/api/health", (_req, res) => {
   });
 });
 
-app.get("/api/system/health", (req, res) => {
+app.get("/api/system/health", async (req, res) => {
+  await ensureRuntimeInitialized();
   const wsParam = typeof req.query.workspaceId === "string" ? sanitizeWorkspaceId(req.query.workspaceId) : undefined;
-  const runtime = getAutonomousRuntimeStatus(wsParam);
+  const runtime = await getAutonomousRuntimeStatusAsync(wsParam);
   const schedulerHealth = getSchedulerHealth(wsParam ? { workspaceId: wsParam } : undefined);
   res.json({
-    status: schedulerHealth.queueStorage.configurationRequired ? "degraded" : "ok",
-    version: "1.2.1-rc.1",
+    status: schedulerHealth.queueStorage.configurationRequired || !schedulerHealth.queueStorage.durable ? "degraded" : "ok",
+    version: "1.2.2-rc.1",
     runtime: process.env.VERCEL ? "vercel-serverless" : "node-express",
     region: process.env.VERCEL_REGION || "local",
     workspaceId: runtime.workspaceId,
@@ -261,6 +284,7 @@ app.get("/api/system/health", (req, res) => {
     workspaceTimezone: runtime.workspaceTimezone,
     cronEnabled: runtime.cronEnabled,
     persistence: schedulerHealth.queueStorage,
+    firestoreStatus: schedulerHealth.queueStorage.code,
     schedulerHealth,
     scheduler: {
       lastSweepAt: schedulerHealth.lastCronExecution,
@@ -270,6 +294,12 @@ app.get("/api/system/health", (req, res) => {
       schedulerDelayMs: schedulerHealth.schedulerDelayMs,
       workerHealth: schedulerHealth.workerHealth,
       schedulerMode: schedulerHealth.schedulerMode,
+      ready24x7: schedulerHealth.ready24x7,
+      actualFrequencySeconds: schedulerHealth.actualFrequencySeconds,
+      backlogRemaining: schedulerHealth.backlogRemaining,
+      stalled: schedulerHealth.stalled,
+      maxJobsPerSweep: schedulerHealth.maxJobsPerSweep,
+      maxExecutionMs: schedulerHealth.maxExecutionMs,
       outboundWebhookConfigured: Boolean(runtime.outboundWebhookUrl),
       shippingWebhookConfigured: Boolean(runtime.shippingWebhookUrl),
       requireCronSecret: process.env.REQUIRE_CRON_SECRET === "true" || Boolean(process.env.VERCEL),
@@ -1900,17 +1930,18 @@ app.post("/api/catalog/sync-url", async (req, res) => {
   }
 });
 
-// 18. Backend 24/7 Autonomous Cron Worker Status, Sync & Manual Sweep (Workspace-Isolated)
-app.get("/api/automation/cron/status", (req, res) => {
+// 18. Backend 24/7 Autonomous Cron Worker Status, Sync & Manual Sweep (Workspace-Isolated & Async Repository)
+app.get("/api/automation/cron/status", async (req, res) => {
   const workspaceId = resolveRequestWorkspaceId(req, res);
   if (!workspaceId) return;
+  const runtime = await getAutonomousRuntimeStatusAsync(workspaceId);
   res.json({
-    ...getAutonomousRuntimeStatus(workspaceId),
+    ...runtime,
     webhookSecretRequired: Boolean((process.env.INBOUND_WEBHOOK_SECRET || "").trim()),
   });
 });
 
-app.post("/api/automation/mode", (req, res) => {
+app.post("/api/automation/mode", async (req, res) => {
   const workspaceId = resolveRequestWorkspaceId(req, res);
   if (!workspaceId) return;
   const { mode } = (req.body || {}) as { mode?: string };
@@ -1918,7 +1949,15 @@ app.post("/api/automation/mode", (req, res) => {
     res.status(400).json({ error: "Chế độ không hợp lệ. Chỉ chấp nhận 'demo' hoặc 'live'." });
     return;
   }
-  const updated = setExecutionMode(mode, workspaceId);
+  const result = await setExecutionModeAsync(mode, workspaceId);
+  if (!result.ok) {
+    res.status(503).json({
+      errorCode: result.errorCode || "configuration_required",
+      error: result.error || "Không thể chuyển sang LIVE MODE khi lưu trữ bền vững chưa sẵn sàng.",
+      runtime: result.runtime,
+    });
+    return;
+  }
   logStructured({
     level: "info",
     module: "automation",
@@ -1927,40 +1966,41 @@ app.post("/api/automation/mode", (req, res) => {
     result: "ok",
     message: `Execution mode switched to ${mode} for workspace ${workspaceId}`,
   });
-  res.json({ executionMode: updated.executionMode, workspaceId, runtime: updated });
+  res.json({ executionMode: result.runtime.executionMode, workspaceId, runtime: result.runtime });
 });
 
-app.get("/api/automation/jobs", (req, res) => {
+app.get("/api/automation/jobs", async (req, res) => {
   const workspaceId = resolveRequestWorkspaceId(req, res);
   if (!workspaceId) return;
   const status = typeof req.query.status === "string" ? req.query.status : undefined;
-  const jobs = listJobsFiltered({ status, workspaceId });
-  res.json({ jobs, total: jobs.length, workspaceId, runtime: getAutonomousRuntimeStatus(workspaceId) });
+  const jobs = await listJobsFilteredAsync({ status, workspaceId });
+  const runtime = await getAutonomousRuntimeStatusAsync(workspaceId);
+  res.json({ jobs, total: jobs.length, workspaceId, runtime });
 });
 
-app.post("/api/automation/jobs/:id/retry", (req, res) => {
+app.post("/api/automation/jobs/:id/retry", async (req, res) => {
   const workspaceId = resolveRequestWorkspaceId(req, res);
   if (!workspaceId) return;
-  const job = retryJobById(String(req.params.id || ""), workspaceId);
+  const job = await retryJobByIdAsync(String(req.params.id || ""), workspaceId);
   if (!job) {
     res.status(404).json({ error: "Không tìm thấy tác vụ hoặc tác vụ đang chạy/đã xuất bản." });
     return;
   }
-  res.json({ ok: true, job, runtime: getAutonomousRuntimeStatus(workspaceId) });
+  res.json({ ok: true, job, runtime: await getAutonomousRuntimeStatusAsync(workspaceId) });
 });
 
-app.post("/api/automation/jobs/:id/cancel", (req, res) => {
+app.post("/api/automation/jobs/:id/cancel", async (req, res) => {
   const workspaceId = resolveRequestWorkspaceId(req, res);
   if (!workspaceId) return;
-  const job = cancelJobById(String(req.params.id || ""), workspaceId);
+  const job = await cancelJobByIdAsync(String(req.params.id || ""), workspaceId);
   if (!job) {
     res.status(404).json({ error: "Không tìm thấy tác vụ hoặc tác vụ đã xuất bản." });
     return;
   }
-  res.json({ ok: true, job, runtime: getAutonomousRuntimeStatus(workspaceId) });
+  res.json({ ok: true, job, runtime: await getAutonomousRuntimeStatusAsync(workspaceId) });
 });
 
-app.post("/api/automation/jobs/:id/confirm", (req, res) => {
+app.post("/api/automation/jobs/:id/confirm", async (req, res) => {
   const workspaceId = resolveRequestWorkspaceId(req, res);
   if (!workspaceId) return;
   const body = (req.body || {}) as { externalPostId?: string; externalPostUrl?: string };
@@ -1969,7 +2009,7 @@ app.post("/api/automation/jobs/:id/confirm", (req, res) => {
     res.status(400).json({ error: "Thiếu externalPostId từ nền tảng để xác nhận published." });
     return;
   }
-  const job = confirmJobPublished(
+  const job = await confirmJobPublishedAsync(
     String(req.params.id || ""),
     {
       externalPostId,
@@ -1983,10 +2023,10 @@ app.post("/api/automation/jobs/:id/confirm", (req, res) => {
     });
     return;
   }
-  res.json({ ok: true, job, runtime: getAutonomousRuntimeStatus(workspaceId) });
+  res.json({ ok: true, job, runtime: await getAutonomousRuntimeStatusAsync(workspaceId) });
 });
 
-app.post("/api/automation/cron/sync", (req, res) => {
+app.post("/api/automation/cron/sync", async (req, res) => {
   const workspaceId = resolveRequestWorkspaceId(req, res);
   if (!workspaceId) return;
   const authCtx = getAuthContext(req);
@@ -2022,7 +2062,7 @@ app.post("/api/automation/cron/sync", (req, res) => {
     return;
   }
 
-  const updated = syncCronQueue({
+  const syncResult = await syncCronQueueAsync({
     workspaceId,
     ownerId: authCtx?.member.id || workspaceId,
     cronEnabled,
@@ -2032,7 +2072,15 @@ app.post("/api/automation/cron/sync", (req, res) => {
     shippingWebhookUrl,
     posts,
   });
-  res.json(updated);
+  if (!syncResult.ok) {
+    res.status(503).json({
+      errorCode: syncResult.errorCode || "configuration_required",
+      error: syncResult.error || "Không thể lưu hàng đợi bền vững.",
+      runtime: syncResult.runtime,
+    });
+    return;
+  }
+  res.json(syncResult.runtime);
 });
 
 app.get("/api/automation/cron/tick", async (req, res) => {
@@ -2040,11 +2088,11 @@ app.get("/api/automation/cron/tick", async (req, res) => {
     res.status(401).json({ error: "Unauthorized cron invocation." });
     return;
   }
-  const result = await runCronSweep({ forceNextOne: false });
+  const result = await runCronSweepAsync({ forceNextOne: false });
   res.json({
     ...result,
     schedulerHealth: getSchedulerHealth(),
-    runtime: getAutonomousRuntimeStatus(),
+    runtime: await getAutonomousRuntimeStatusAsync(),
   });
 });
 
@@ -2062,13 +2110,13 @@ app.post("/api/automation/cron/tick", async (req, res) => {
     forceNextOne?: boolean;
     allWorkspaces?: boolean;
   };
-  const result = await runCronSweep({
+  const result = await runCronSweepAsync({
     workspaceId: allWorkspaces ? undefined : workspaceId,
     forceNextOne: Boolean(forceNextOne),
   });
   res.json({
     ...result,
-    runtime: getAutonomousRuntimeStatus(workspaceId),
+    runtime: await getAutonomousRuntimeStatusAsync(workspaceId),
   });
 });
 
